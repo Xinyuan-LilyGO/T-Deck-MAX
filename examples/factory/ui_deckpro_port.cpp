@@ -740,7 +740,9 @@ void ui_motor_stop(void)
     motor_drv.stop();
 }
 
-void ui_system_sleep(void)
+extern void display_sleep(void);
+
+void ui_system_sleep_deep(void)
 {
     // extern TouchDrvCSTXXX touch;
     extern ExtensionIOXL9555 xl9555_io;
@@ -863,7 +865,21 @@ void ui_system_sleep(void)
     // gpio_hold_en((gpio_num_t)BOARD_A7682E_PWRKEY);
     // gpio_deep_sleep_hold_en();
 
-    // esp_sleep_enable_ext0_wakeup((gpio_num_t)ENCODER_KEY, 0);                            
-    esp_sleep_enable_ext1_wakeup((1UL << BOARD_BOOT_PIN), ESP_EXT1_WAKEUP_ANY_LOW);   // Hibernate using user keys
+    // esp_sleep_enable_ext0_wakeup((gpio_num_t)ENCODER_KEY, 0);
+    esp_sleep_enable_ext1_wakeup((1UL << BOARD_BOOT_PIN), ESP_EXT1_WAKEUP_ANY_LOW);
+    // Hibernate using user keys
     esp_deep_sleep_start();
+    //esp_light_sleep_start();
+}
+
+void ui_system_sleep(void)
+{
+    disp_sleep(".oO Light sleep");
+    Serial.print("Entering light sleep");
+    // Can't get KEYBOARD_INT to work. Touch works.
+    esp_sleep_enable_ext1_wakeup((1UL << BOARD_BOOT_PIN) | (1UL << BOARD_TOUCH_INT) | (1UL << BOARD_A7682E_RI), ESP_EXT1_WAKEUP_ANY_LOW);
+    // Wake up every minute; works, but we want to test power
+    // esp_sleep_enable_timer_wakeup(1ULL * 60 * 1000000); 
+    esp_light_sleep_start();
+    Serial.print("Exited light sleep");
 }

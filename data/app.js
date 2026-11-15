@@ -1,4 +1,7 @@
 /* -*- mode: js; js-indent-level: 4; indent-tabs-mode: nil; -*- */
+
+/* Warning; this is ES5 javascript. You can't do let, don't use => () functions. It looks like this. has problems, too, at least inside of callbacks */
+   
 /*
  * Interface to C
  */
@@ -661,6 +664,10 @@ var ink = {
         g.setBgColor(1-this.color, 1-this.color, 1-this.color);
         g.setColor(this.color, this.color, this.color);
     },
+    /* Careful -- with this, you can easily break the "only draw once" assumption */
+    setBgColor: function () {
+        g.setColor(1-this.color, 1-this.color, 1-this.color);
+    },    
     cls: function () {
         g.fillRect(0, 0, g.getWidth(), g.getHeight());
         this.color = 1-this.color;
@@ -735,25 +742,157 @@ var at = {
     callback: null,
     data: [],
     command: "NEVER",
+    last_ok: 0,
+    last_status: {},
+    last_details: {},
+    
+    sanitize: function(str) {
+        return str.replace(/[^\x20-\x7E]/g, "_");
+    },
 
+    
+parse_status: function(msg) {
+    if (!msg.startsWith("+CPSI:")) {
+        return null;
+    }
+
+    const fields = msg.substring(6).trim().split(",");
+
+    const status = {
+        mode: fields[0],
+        operation: fields[1]
+    };
+
+    const details = {};
+
+    status.available = false;
+    
+    if (status.mode === "NO SERVICE") {
+        return status;
+    }
+
+    if (status.operation === "Online") {
+        status.available = true;
+        this.last_ok = Date.now();
+    }
+
+    // Parse MCC-MNC
+    const plmn = (fields[2] || "").split("-");
+
+    status.mcc = plmn[0] || null;
+    status.mnc = plmn[1] || null;
+
+    if (status.mode === "LTE") {
+        Object.assign(details, {
+            lac: fields[3],
+            cell_id: fields[4],
+            physical_cell_id: fields[5],
+            band: fields[6],
+            earfcn: fields[7],
+            downlink_bandwidth: fields[8],
+            uplink_bandwidth: fields[9],
+            rsrq: fields[10],
+            rsrp: fields[11],
+            rssi: fields[12],
+            rssnr: fields[13]
+        });
+    }
+    else if (status.mode === "GSM") {
+        Object.assign(details, {
+            lac: fields[3],
+            cell_id: fields[4],
+            arfcn: fields[5],
+            rxlev: fields[6],
+            track_lo_adjust: fields[7],
+            c1_c2: fields[8]
+        });
+    }
+    else if (status.mode === "WCDMA") {
+        Object.assign(details, {
+            lac: fields[3],
+            cell_id: fields[4],
+            band: fields[5],
+            psc: fields[6],
+            frequency: fields[7],
+            ssc: fields[8],
+            ecio: fields[9],
+            rscp: fields[10],
+            quality: fields[11],
+            rxlev: fields[12],
+            txpwr: fields[13]
+        });
+    }
+
+    print(status, details);
+    //        var msg = status.operation + "," + status.mode + "," + status.mcc + status.mnc;
+    if (this.last_status.operation != status.operation)
+        watch.newMsg(status.operation);
+    if (this.last_status.mode != status.mode)
+        watch.newMsg(status.mode);
+    if (this.last_status.mcc+this.last_status.mnc != status.mcc+status.mnc)
+        watch.newMsg(status.mcc+" "+status.mnc);
+
+    this.last_status = status;
+    this.last_details = details;
+    
+    return status;
+},
+
+    period: 60000, /* msec */
+    periodic: function() {
+        var now = Date.now();
+        if ((now - this.last_ok) > at.period * 1.2)
+            watch.newMsg("!gone!");
+        print("p0: Wake modem?");
+        __write_at(0, "\n"); /* Wake modem from powersave if any */
+        setTimeout(at.periodic_1, 10000);
+    },
+    
+    periodic_1: function() {
+        print("p1: Status?");
+        at.cmd("AT+CPSI?", at.periodic_2);
+    },
+
+    periodic_2: function() {
+        print("p2: Back to powersave?");
+        at.cmd("AT+CSCLK=2", at.periodic_3);
+    },
+
+    periodic_3: function() {
+        print("P3: enter powersave?\n");
+    },
+    
     from_modem: function(flags, msg) {
+        msg = this.sanitize(msg);
+        print("js modem: ", flags, this.state, msg);
+        
+      if (msg.startsWith("RING")) {
+        this.on_call();
+        return;
+      }
+
+      if (msg.startsWith("+CPSI")) {
+          this.parse_status(msg);
+          return;
+      }
+        
+        
         /* flags: 1 unhandled, 0 all messages */
         if (flags != 1)
             return;
 
-      print("From modem ", flags, this.state, msg);
 
       // +CMTI: "SM",1
       // +CUSD: 1,"KREDIT: 50 Kc, platny do 26.11.2026
       // Volani naplno - neomezene volani v CR na 240..."
       //
 
-      if (msg.startsWith("+CMTI")) {
+      if (msg.startsWith("+CMT:")) {
         this.on_sms();
         return;
       }
 
-      if (msg.startsWith("+CUSD")) {
+      if (msg.startsWith("+CUSD:")) {
         // FIXME: parse ussd
         this.on_ussd(msg.slice(10));
         return;
@@ -775,13 +914,20 @@ var at = {
         }
     },
 
+    on_call: function() {
+        /* Modem does ringtone on its own */
+      watch.newCall();
+  },
+
   on_sms: function() {
-    this.sms_notify();
+      this.sms_notify();
+      watch.newSms();
   },
 
   on_ussd: function(msg) {
     print("Ussd:", msg);
-    this.sms_notify();
+      this.sms_notify();
+      watch.newUSSD();
   },
 
     cmd: function(c, cb) {
@@ -1260,12 +1406,12 @@ function drawEnvelope(x, y, size, ussd) {
         var r = Math.max(5, Math.round(size * 0.22));
 
         g.fillCircle(bx, by, r);
-        g.setColor(g.theme.bg);
+        ink.setBgColor();
         g.drawLine(bx - 2, by - 3, bx - 1, by + 3);
         g.drawLine(bx + 2, by - 3, bx + 3, by + 3);
         g.drawLine(bx - 4, by - 1, bx + 4, by - 1);
         g.drawLine(bx - 4, by + 2, bx + 4, by + 2);
-        g.setColor(g.theme.fg);
+        ink.setBgColor();
     }
 }
 
@@ -1474,13 +1620,29 @@ var watch = {
         this.jump(1, 1);
     },
 
+    newUSSD: function() {
+        this.jump(1, 1);
+        drawEnvelope(this.base_x, this.base_y, this.size, true);
+        this.jump(1, 1);
+    },
+    
     newCall: function() {
         this.jump(1, 1);
         drawHandset(this.base_x, this.base_y, this.size);
         this.jump(1, 1);
     },
 
-    init: function() {
+    newMsg: function(msg) {
+        this.jump(1, 1);
+        g.setFont("Vector", 22);
+        g.setFontAlign(-1, -1);
+        g.drawString(msg, this.base_x, this.base_y);
+        this.jump(1, 1);
+    },
+
+    init: function() {},
+    
+    init_periodic: function() {
         var self = this;
 
         this.timer = setInterval(function() {
@@ -1521,6 +1683,16 @@ g.reset();
 
 // Start
 watch.init();
+
+function at_periodic() {
+    print("at periodic");
+    at.periodic();
+    watch.draw(); // FIXME: We want to do it periodically, and we want it after modem cycle ends
+}
+
+at_periodic();
+var at_timer = setInterval(at_periodic, at.period);
+
 
 // FIXME: There really should be ^@ at end of file, but that interferes with git
  

@@ -6,6 +6,7 @@
 
 #include <duktape.h>
 #include <Arduino.h>
+#include <esp_timer.h>
 
 #include "utilities.h"
 #include "factory.h"
@@ -26,6 +27,8 @@
 
 extern const char app_js_start[] asm("_binary_data_app_js_start");
 extern const char app_js_end[]   asm("_binary_data_app_js_end");
+
+SemaphoreHandle_t js_lock;
 
 size_t js_size = app_js_end - app_js_start;
 
@@ -196,7 +199,7 @@ static void js_register_globals(void)
     duk_put_global_string(ctx, "__screen_height");
 }
 
-static int js_eval(const char *code)
+static int __js_eval(const char *code)
 {
     if (duk_peval_string(ctx, code) != 0) {
         Serial.print("JavaScript error: ");
@@ -214,6 +217,12 @@ int js_init(uint8_t *_screen, int _sx, int _sy)
     if (!_screen || _sx <= 0 || _sy <= 0)
         return -1;
 
+    js_lock = xSemaphoreCreateMutex();
+    if (xSemaphoreTake(js_lock, pdMS_TO_TICKS(5000)) != pdTRUE) {
+        printf("Could not get javascript lock.\n");
+        return -1;
+    }
+    
     screen = _screen;
     sx = _sx;
     sy = _sy;
@@ -224,10 +233,11 @@ int js_init(uint8_t *_screen, int _sx, int _sy)
 
     js_register_globals();
 
-    if (js_eval(app_js_start) != 0)
+    if (__js_eval(app_js_start) != 0)
         return -1;
 
-    js_eval("print('js: Scripting initialized.');");
+    __js_eval("print('js: Scripting initialized.');");
+    xSemaphoreGive(js_lock);
     return 0;
 }
 
@@ -237,11 +247,17 @@ static int js_call(const char *name, int nargs, int *args, int *result)
     if (!ctx)
         return -1;
 
+    if (xSemaphoreTake(js_lock, pdMS_TO_TICKS(5000)) != pdTRUE) {
+        printf("Could not get javascript lock.\n");
+        return -1;
+    }
+
     duk_get_global_string(ctx, name);
     if (!duk_is_function(ctx, -1)) {
         duk_pop(ctx);
         Serial.print("JavaScript function not found: ");
         Serial.println(name);
+        xSemaphoreGive(js_lock);
         return -1;
     }
 
@@ -252,11 +268,13 @@ static int js_call(const char *name, int nargs, int *args, int *result)
         Serial.print("JavaScript error: ");
         Serial.println(duk_safe_to_string(ctx, -1));
         duk_pop(ctx);
+        xSemaphoreGive(js_lock);
         return -1;
     }
 
     *result = duk_to_int(ctx, -1);
     duk_pop(ctx);
+    xSemaphoreGive(js_lock);
     return 0;
 }
 
@@ -264,12 +282,17 @@ static int js_call_string(const char *name, int val, const char *arg, int *resul
 {
     if (!ctx)
         return -1;
+    if (xSemaphoreTake(js_lock, pdMS_TO_TICKS(5000)) != pdTRUE) {
+        printf("Could not get javascript lock.\n");
+        return -1;
+    }
 
     duk_get_global_string(ctx, name);
     if (!duk_is_function(ctx, -1)) {
         duk_pop(ctx);
         Serial.print("JavaScript function not found: ");
         Serial.println(name);
+    xSemaphoreGive(js_lock);
         return -1;
     }
 
@@ -280,36 +303,48 @@ static int js_call_string(const char *name, int val, const char *arg, int *resul
         Serial.print("JavaScript error: ");
         Serial.println(duk_safe_to_string(ctx, -1));
         duk_pop(ctx);
+    xSemaphoreGive(js_lock);
         return -1;
     }
 
     *result = duk_to_int(ctx, -1);
     duk_pop(ctx);
+    xSemaphoreGive(js_lock);
     return 0;
+}
+
+void js_too_long(uint64_t start_us, char *msg)
+{
+    uint64_t stop_us = esp_timer_get_time();
+    if (stop_us - start_us > 5000)
+        printf("js: too long: %s, %ld usec\n", msg, (long) stop_us - start_us);
 }
 
 int js_from_modem(int flags, const char *msg)
 {
     int result;
+    uint64_t start_us = esp_timer_get_time();
     js_call_string("__from_modem", flags, msg, &result);
+    js_too_long(start_us, "js_from_modem");
     return result;
 }
 
-static int __js_exec_input(void)
+static int js_exec_input(void)
 {
-    input[input_pos] = '\0';
-    Serial.printf("\n# exec, %u chars\n", (unsigned)input_pos);
+    if (xSemaphoreTake(js_lock, pdMS_TO_TICKS(5000)) != pdTRUE) {
+        printf("Could not get javascript lock.\n");
+        return -1;
+    }
 
-    int rc = js_eval(input);
+    input[input_pos] = '\0';
+    printf("\n# exec, %u chars\n", (unsigned)input_pos);
+
+    int rc = __js_eval(input);
     if (rc == 0)
-        Serial.println("# done");
+        printf("# done\n");
+    xSemaphoreGive(js_lock);
 
     return rc;
-}
-
-int js_exec_input(void)
-{
-    return __js_exec_input();
 }
 
 /* Returns 1 if the screen should be redrawn. */
@@ -318,14 +353,17 @@ int js_step(void)
     if (!ctx)
         return -1;
 
+    /* FIXME: this is not compatible with AT passthrough mode */
     while (Serial.available()) {
         int c = Serial.read();
 
         if (c == 2) { /* Ctrl-B executes the accumulated input. */
+            uint64_t start_us = esp_timer_get_time();
             if (input_pos < sizeof(input))
-                __js_exec_input();
+                js_exec_input();
             else
                 Serial.println("Input buffer full");
+            js_too_long(start_us, "js_step: user input");
 
             input_pos = 0;
             continue;
@@ -343,9 +381,10 @@ int js_step(void)
 
     int args[] = { 666 };
     int result = 0;
-
+    uint64_t start_us = esp_timer_get_time();
     if (js_call("__step", 1, args, &result) != 0)
         return -1;
+    js_too_long(start_us, "js_step: __step");
 
     return result;
 }

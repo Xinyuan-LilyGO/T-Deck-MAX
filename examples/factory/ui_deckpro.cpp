@@ -3511,7 +3511,9 @@ static void js_timer_cb(lv_timer_t *t)
 
     int r = js_step();
     if (js_label && r == 1) {
+      uint64_t start_us = esp_timer_get_time();
       set_img(js_label);
+      js_too_long(start_us, "set_img");
     }
 
     char key = '\0';
@@ -4354,7 +4356,7 @@ void ui_deckpro_entry(void)
     phone_state_timer = lv_timer_create(phone_state_timer_cb, 30, NULL);
     lv_timer_ready(phone_state_timer);
 
-    js_timer = lv_timer_create(js_timer_cb, 30, NULL);
+    js_timer = lv_timer_create(js_timer_cb, 1000, NULL);
     lv_timer_ready(js_timer);
     
     scr_mgr_init();

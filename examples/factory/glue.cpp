@@ -15,6 +15,9 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#include <sys/time.h>
+#include <time.h>
+
 #include "ui_deckpro_port.h"
 
 /*
@@ -106,6 +109,8 @@ static duk_ret_t js_get_hardware(duk_context *ctx)
     case 0x0108: val = bq27220.getFullChargeCapacity(); break;
     case 0x0109: val = bq27220.getStateOfHealth(); break;
     case 0x010a: val = bq27220.getCharingFinish(); break;
+
+    case 0x0202: val = digitalRead(BOARD_BOOT_PIN); break;
       
     default:
         return duk_error(ctx, DUK_ERR_RANGE_ERROR,
@@ -122,6 +127,16 @@ static duk_ret_t js_set_hardware(duk_context *ctx)
 
     switch (reg) {
     case 0x0000: setCpuFrequencyMhz(val); return 0;
+    case 0x0001: {
+        struct timeval tv = {};
+        
+        tv.tv_sec = val;
+        tv.tv_usec = 0;
+
+        settimeofday(&tv, nullptr);
+        return 0;
+    }
+        
     case 0x0200: analogWrite(BOARD_KEYBOARD_LED, val); return 0; /* 0..255 */
     case 0x0201: analogWrite(BOARD_EPD_BL, val); return 0; /* 0..255 */
     case 0x0300: if (val) A7682E_init(); return 0;
@@ -148,6 +163,21 @@ static duk_ret_t js_write_at(duk_context *ctx)
     }
 }
 
+static duk_ret_t js_set_timezone(duk_context *ctx)
+{
+    int reg = duk_require_int(ctx, 0);
+    const char *val = duk_require_string(ctx, 1);
+    int ret;
+
+    if (reg)
+        return duk_error(ctx, DUK_ERR_RANGE_ERROR,
+		       "wrongness with at command FIXME");
+
+    setenv("TZ", val, 1);
+    tzset();
+
+    return 0;  /* No JavaScript return value */
+}
 
 static duk_ret_t js_print(duk_context *ctx)
 {
@@ -206,6 +236,9 @@ static void js_register_globals(void)
     duk_push_c_function(ctx, js_write_at, 2);
     duk_put_global_string(ctx, "__write_at");
 
+    duk_push_c_function(ctx, js_set_timezone, 2);
+    duk_put_global_string(ctx, "__set_timezone");
+    
     duk_push_c_function(ctx, js_enter_sleep, 2);
     duk_put_global_string(ctx, "__enter_sleep");
     

@@ -742,24 +742,36 @@ void ui_motor_stop(void)
 
 extern void display_sleep(void);
 
-void ui_system_sleep_deep(void)
+/*
+   flags & 0x00003: wakeup sources
+         & 0x00010: suspend devices
+         & 0xfffe0: devices to suspend
+*/
+
+static void suspend_devices(int flags)
 {
     // extern TouchDrvCSTXXX touch;
     extern ExtensionIOXL9555 xl9555_io;
     // touch.sleep();
-    hyn_sleep();
+    if (flags & 0x20)    
+      hyn_sleep();
 
     if (lora_is_available()) {
         lora_sleep();
     }
 
-    SerialMon.end();
-    SerialAT.end();
-    SerialGPS.end();
+    if (flags & 0x40)
+        SerialMon.end();
+    
+    if (flags & 0x100) {
+      SerialAT.end();
+      SerialGPS.end();
 
-    Serial1.end();
+      Serial1.end();
+    }
 
-    SPI.end();
+    if (flags & 0x200)
+      SPI.end();
 
     const uint8_t expands[] = {
         BOARD_XL9555_00_6609_EN,
@@ -768,7 +780,8 @@ void ui_system_sleep_deep(void)
         BOARD_XL9555_03_1V8_EN,
         BOARD_XL9555_05_MOTOR_EN,
     };
-    for (auto pin : expands) {
+    if (flags & 0x400)
+      for (auto pin : expands) {
         xl9555_io.digitalWrite(pin, LOW);
         delay(1);
     }
@@ -781,7 +794,8 @@ void ui_system_sleep_deep(void)
         BOARD_XL9555_11_KEY_RST,
         BOARD_XL9555_12_AUDIO_SEL,
     };
-    for (auto pin : expands2) {
+    if (flags & 0x800)
+      for (auto pin : expands2) {
         // xl9555_io.digitalWrite(pin, LOW);
         xl9555_io.pinMode(pin, INPUT);
         delay(1);
@@ -827,7 +841,8 @@ void ui_system_sleep_deep(void)
         BOARD_SPI_MISO,
     };
 
-    for (auto pin : pins) {
+    if (flags & 0x1000)
+      for (auto pin : pins) {
         log_i("Set pin %d to open drain\n", pin);
         gpio_reset_pin((gpio_num_t )pin);
         // pinMode(pin, OPEN_DRAIN);
@@ -844,7 +859,8 @@ void ui_system_sleep_deep(void)
         BOARD_ES8311_LRCK,
         BOARD_ES8311_DSDIN,
     };
-    for (auto pin : pins2) {
+    if (flags & 0x2000)
+      for (auto pin : pins2) {
         log_i("Set pin %d to open drain\n", pin);
         gpio_reset_pin((gpio_num_t )pin);
         // pinMode(pin, OPEN_DRAIN);
@@ -852,6 +868,7 @@ void ui_system_sleep_deep(void)
         digitalWrite(pin, LOW);
     }
 
+    if (flags & 0x4000)
     Wire.end();
 
     // gpio_reset_pin((gpio_num_t)BOARD_GPS_PPS);
@@ -864,6 +881,11 @@ void ui_system_sleep_deep(void)
     // digitalWrite(BOARD_A7682E_PWRKEY, LOW);
     // gpio_hold_en((gpio_num_t)BOARD_A7682E_PWRKEY);
     // gpio_deep_sleep_hold_en();
+}
+
+void ui_system_sleep_deep(void)
+{
+    suspend_devices(0xfffffff0);
 
     // esp_sleep_enable_ext0_wakeup((gpio_num_t)ENCODER_KEY, 0);
     esp_sleep_enable_ext1_wakeup((1UL << BOARD_BOOT_PIN), ESP_EXT1_WAKEUP_ANY_LOW);
@@ -875,6 +897,8 @@ void ui_system_sleep_deep(void)
 int hw_system_sleep(int msec, int flags)
 {
     unsigned long wakeup = (1UL << BOARD_BOOT_PIN);
+    if (flags & 0x10)
+      suspend_devices(flags);
     if (flags & 1) {
       wakeup |= (1UL << BOARD_TOUCH_INT);
     }
@@ -888,6 +912,10 @@ int hw_system_sleep(int msec, int flags)
     if (msec)
       esp_sleep_enable_timer_wakeup(1ULL * 1000 * msec); 
     esp_light_sleep_start();
+
+    if (flags & 8) {
+      setup_hardware();
+    }
     return 0;
 }
 
@@ -895,6 +923,6 @@ void ui_system_sleep(void)
 {
     disp_sleep(".oO Light sleep");
     Serial.print("Entering light sleep");
-    hw_system_sleep(0, 2);
+    hw_system_sleep(0, 0);
     Serial.print("Exited light sleep");
 }

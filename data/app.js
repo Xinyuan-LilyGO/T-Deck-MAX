@@ -659,7 +659,6 @@ g.wrapString = function (text, maxWidth) {
 var ink = {
     color: 0, /* ink color */
     isInk: function () { return true; },
-    update: function () { },
     setColor: function () {
         g.setBgColor(1-this.color, 1-this.color, 1-this.color);
         g.setColor(this.color, this.color, this.color);
@@ -733,8 +732,7 @@ const BTN1 = 1;
 g.reset();
 
 /*
-
-  modem
+   Modem handling functionality
 */
 
 var at = {
@@ -826,11 +824,11 @@ var at = {
         print(status, details);
         //        var msg = status.operation + "," + status.mode + "," + status.mcc + status.mnc;
         if (this.last_status.operation != status.operation)
-            watch.newMsg(status.operation);
+            PhoneScreen.newMsg(status.operation);
         if (this.last_status.mode != status.mode)
-            watch.newMsg(status.mode);
+            PhoneScreen.newMsg(status.mode);
         if (this.last_status.mcc+this.last_status.mnc != status.mcc+status.mnc)
-            watch.newMsg(status.mcc+" "+status.mnc);
+            PhoneScreen.newMsg(status.mcc+" "+status.mnc);
 
         this.last_status = status;
         this.last_details = details;
@@ -885,7 +883,7 @@ var at = {
     periodic: function() {
         var now = Date.now();
         if ((now - this.last_ok) > at.period * 1.2)
-            watch.newMsg("!gone!");
+            PhoneScreen.newMsg("!gone!");
         print("p0: Wake modem?");
         __write_at(0, "\n"); /* Wake modem from powersave if any */
         setTimeout(at.periodic_1, 1000);
@@ -967,19 +965,19 @@ var at = {
 
     on_call: function() {
         /* Modem does ringtone on its own */
-      watch.newCall();
-  },
+        PhoneScreen.newCall();
+    },
 
-  on_sms: function() {
-      this.sms_notify();
-      watch.newSms();
-  },
+    on_sms: function() {
+        this.sms_notify();
+        PhoneScreen.newSms();
+    },
 
-  on_ussd: function(msg) {
-    print("Ussd:", msg);
-      this.sms_notify();
-      watch.newUSSD();
-  },
+    on_ussd: function(msg) {
+        print("Ussd:", msg);
+        this.sms_notify();
+        PhoneScreen.newUSSD();
+    },
 
     cmd: function(c, cb) {
         if (this.state != 0) {
@@ -993,110 +991,110 @@ var at = {
         __write_at(0, c);
     },
 
-  read_voltage: function(cb) {
-    this.cmd("AT+CBC", function(data) {
-        var voltage = null;
+    read_voltage: function(cb) {
+        this.cmd("AT+CBC", function(data) {
+            var voltage = null;
 
-        for (var i = 0; i < data.length; i++) {
-            var match = data[i].match(/\+CBC:\s*([\d.]+)V/i);
-            if (match) {
-                voltage = parseFloat(match[1]);
-                break;
+            for (var i = 0; i < data.length; i++) {
+                var match = data[i].match(/\+CBC:\s*([\d.]+)V/i);
+                if (match) {
+                    voltage = parseFloat(match[1]);
+                    break;
+                }
             }
-        }
 
-        cb(voltage);
-    });
-},
+            cb(voltage);
+        });
+    },
 
-read_temperature: function(cb) {
-    this.cmd("AT+CPMUTEMP", function(data) {
-        var temperature = null;
+    read_temperature: function(cb) {
+        this.cmd("AT+CPMUTEMP", function(data) {
+            var temperature = null;
 
-        for (var i = 0; i < data.length; i++) {
-            var match = data[i].match(/\+CPMUTEMP:\s*(-?\d+)/i);
-            if (match) {
-                temperature = parseInt(match[1], 10);
-                break;
+            for (var i = 0; i < data.length; i++) {
+                var match = data[i].match(/\+CPMUTEMP:\s*(-?\d+)/i);
+                if (match) {
+                    temperature = parseInt(match[1], 10);
+                    break;
+                }
             }
-        }
 
-        cb(temperature);
-    });
-},
+            cb(temperature);
+        });
+    },
 
-read_environment: function(cb) {
-    this.read_voltage(function(voltage) {
-        at.read_temperature(function(temperature) {
-            cb({
-                voltage: voltage,
-                temperature: temperature
+    read_environment: function(cb) {
+        this.read_voltage(function(voltage) {
+            at.read_temperature(function(temperature) {
+                cb({
+                    voltage: voltage,
+                    temperature: temperature
+                });
             });
         });
-    });
-},
+    },
 
-  print_environment: function() { 
-at.read_environment(function(env) {
-    print("Supply voltage:", env.voltage, "V");
-    print("Modem temperature:", env.temperature, " C");
-});
-  },
+    print_environment: function() { 
+        at.read_environment(function(env) {
+            print("Supply voltage:", env.voltage, "V");
+            print("Modem temperature:", env.temperature, " C");
+        });
+    },
 
-  read_sms: function(cb) {
-    this.cmd('AT+CMGL="ALL"', function(data) {
-        var messages = [];
-        var current = null;
+    read_sms: function(cb) {
+        this.cmd('AT+CMGL="ALL"', function(data) {
+            var messages = [];
+            var current = null;
 
-        for (var i = 0; i < data.length; i++) {
-            var line = data[i];
+            for (var i = 0; i < data.length; i++) {
+                var line = data[i];
 
-            var match = line.match(
-                /^\+CMGL:\s*(\d+),"([^"]+)","([^"]*)","([^"]*)","([^"]*)"$/
-            );
+                var match = line.match(
+                    /^\+CMGL:\s*(\d+),"([^"]+)","([^"]*)","([^"]*)","([^"]*)"$/
+                );
 
-            if (match) {
-                if (current)
-                    messages.push(current);
+                if (match) {
+                    if (current)
+                        messages.push(current);
 
-                current = {
-                    index: parseInt(match[1], 10),
-                    status: match[2],
-                    number: match[3],
-                    name: match[4],
-                    date: match[5],
-                    body: ""
-                };
-            } else if (current && line != "OK" && line != "ERROR") {
-                if (current.body != "")
-                    current.body += "\n";
+                    current = {
+                        index: parseInt(match[1], 10),
+                        status: match[2],
+                        number: match[3],
+                        name: match[4],
+                        date: match[5],
+                        body: ""
+                    };
+                } else if (current && line != "OK" && line != "ERROR") {
+                    if (current.body != "")
+                        current.body += "\n";
 
-                current.body += line;
+                    current.body += line;
+                }
             }
-        }
 
-        if (current)
-            messages.push(current);
+            if (current)
+                messages.push(current);
 
-        cb(messages);
-    });
-  },
+            cb(messages);
+        });
+    },
 
-  print_sms: function() {
-    at.read_sms(function(messages) {
-    for (var i = 0; i < messages.length; i++) {
-        var sms = messages[i];
+    print_sms: function() {
+        at.read_sms(function(messages) {
+            for (var i = 0; i < messages.length; i++) {
+                var sms = messages[i];
 
-        print("SMS index:", sms.index);
-        print("Status:", sms.status);
-        print("From:", sms.number);
-        print("Date:", sms.date);
-        print("Message:", sms.body);
-    }
-});
-  },
+                print("SMS index:", sms.index);
+                print("Status:", sms.status);
+                print("From:", sms.number);
+                print("Date:", sms.date);
+                print("Message:", sms.body);
+            }
+        });
+    },
 
-  print: function(obj) {
+    print: function(obj) {
         if (obj instanceof Array) {
             for (var i = 0; i < obj.length; i++)
                 print(obj[i]);
@@ -1105,7 +1103,7 @@ at.read_environment(function(env) {
         }
     },
 
-  // FIXME: ussd does ok, and then reply comes
+    // FIXME: ussd does ok, and then reply comes
     ussd: function(code, cb) {
         this.cmd('AT+CUSD=1,"' + code + '",15', function(data) {
             var result = {
@@ -1128,19 +1126,19 @@ at.read_environment(function(env) {
         });
     },
 
-  // Does not work with longer names
-  play_tone: function (name) {
-    at.cmd('AT+CCMXPLAY="'+name+'",0,0', print);
-  },
+    // Does not work with longer names
+    play_tone: function (name) {
+        at.cmd('AT+CCMXPLAY="'+name+'",0,0', print);
+    },
 
-  sms_notify: function () {
-    at.play_tone('Ding-01.wav');
-  },
+    sms_notify: function () {
+        at.play_tone('Ding-01.wav');
+    },
 };
 
 function __from_modem(flags, msg) {
-  /* flags: 1 unhandled, 0 all messages */
-  at.from_modem(flags, msg);
+    /* flags: 1 unhandled, 0 all messages */
+    at.from_modem(flags, msg);
 }
 
 //at.cmd("AT+CBC", print);
@@ -1149,7 +1147,7 @@ function __from_modem(flags, msg) {
 // at.ussd("*104*#", at.print);
 
 /*
-  misc hw
+  Miscellaus hardware access, probably should get nicer abstraction
 */
 
 var hw = {
@@ -1210,80 +1208,662 @@ hw.battery.print_all = function() {
 
 //print(hw.battery.print_all()); this prints extra "object object"
 
+
+/*
+ * Application basics / task switcher
+
+   Paper palm
+*/
+
+/*
+ * Bangle.js 2 - Personal Organizer
+ *
+ * Compatible style:
+ * - ES5 JavaScript
+ * - Basic Espruino APIs
+ * - No external libraries
+ */
+
+
+//var Storage = require("Storage");
+var Storage = 0;
+
+// ==================================================
+// HELPERS
+// ==================================================
+
+var UI = { /* FIXME */
+  width: 176,
+  height: 176,
+  W: 176,
+  H: 176,
+
+  b_F1: 0,
+  b_up: 1,
+  b_F2: 2,
+  b_down: 3,
+  b_back: 4,
+  b_ok: 5,
+
+  clear: function() {
+    g.setBgColor(1,1,1);
+    g.setColor(0,0,0);
+    g.clear();
+  },
+
+  header: function(title) {
+    g.setFont("Vector",12);
+    g.setFontAlign(-1,-1);
+    g.drawString(title,5,3);
+    g.drawLine(0,19,UI.W,19);
+  },
+
+  center: function(text,y,size) {
+    g.setFont("Vector",size || 24);
+    g.setFontAlign(0,0);
+    g.drawString(text,UI.W/2,y);
+  },
+
+  footer: function(f1,f2) {
+    var s = 12;
+    g.setFont("Vector", s);
+    g.setFontAlign(0,0);
+    g.drawString(f1 || "",UI.W*0.25, UI.H-s);
+    g.drawString(f2 || "",UI.W*0.75, UI.H-s);
+  },
+
+  pad: function(n) {
+    return (n<10?"0":"")+n;
+  },
+
+  date: function(d) {
+    return d.getFullYear()+"-"+UI.pad(d.getMonth()+1)+"-"+UI.pad(d.getDate());
+  },
+
+  clock: function(d) {
+    return UI.pad(d.getHours())+":"+UI.pad(d.getMinutes());
+  },
+
+  button: function(button) {
+    return button;
+  }
+};
+
+// ==================================================
+// APPLICATION
+// ==================================================
+
+var App = {
+  screen: null,
+  appointments: [],
+  prev_button: 0,
+
+  open: function(screen) {
+    this.screen = screen;
+    this.draw();
+  },
+
+  draw: function() {
+    if (this.screen && this.screen.draw) {
+      this.screen.draw();
+    }
+  },
+
+  touch: function(button, xy) {
+    if (this.screen && this.screen.touch) {
+      this.screen.touch(button, xy);
+    }
+    
+    if (!button) {
+        this.prev_button = button;
+        return;
+    }
+    if (this.prev_button)
+        return;
+        
+    var col=xy.x<(UI.W/2)?0:1;
+    var row=Math.min(2,Math.floor(xy.y/(UI.H/3)));
+
+    App.v_button(row*2+col);
+  },
+
+  v_button: function(button) {
+    if (this.screen && this.screen.v_button) {
+      this.screen.v_button(button);
+    }
+  },
+
+    save: function() {
+        if (Storage)
+            Storage.writeJSON("organizer.data", this.appointments);
+  },
+
+    load: function() {
+        if (!Storage)
+            return [];
+        this.appointments = Storage.readJSON("organizer.data",true) || [];
+  },
+
+  nextAppointment: function() {
+    var now = Date.now();
+    var next = null;
+
+    this.appointments.forEach(function(a) {
+      var d = new Date(a.date+"T"+a.time).getTime();
+
+      if (d>now && (!next || d<next.date)) {
+        next = {data:a,date:d};
+      }
+    });
+
+    return next ? next.data : null;
+  }
+};
+
+// ==================================================
+// MAIN SCREEN
+// ==================================================
+
+var MainScreen = {
+  tick: function() { MainScreen.draw(); },
+  draw: function() {
+    UI.clear();
+
+    var d = new Date();
+
+    UI.header(UI.date(d));
+    UI.center(UI.clock(d),48,42);
+
+    g.setFont("Vector",12);
+    g.setFontAlign(-1,-1);
+    g.drawString("NEXT APPOINTMENT",5,91);
+
+    var a = App.nextAppointment();
+
+    g.setFont("Vector",18);
+    if (a) {
+      g.drawString(a.title,5,112);
+      g.setFont("Vector",12);
+      g.drawString(a.date+" "+a.time,5,136);
+    } else {
+      g.drawString("None",5,115);
+    }
+  },
+
+  v_button: function(b) {
+    App.open(MenuScreen);
+  }
+};
+
+// ==================================================
+// MENU SCREEN
+// ==================================================
+
+var MenuScreen = {
+  selected: 1,
+  num: 5,
+
+  items: [
+    {name:"Countdown",screen:null},
+    {name:"Stopwatch",screen:null},
+    {name:"Appointments",screen:null},
+    {name:"Draw",screen:null},
+    {name:"Phone",screen:null},
+    {name:"Clock",screen:null}
+  ],
+
+  draw: function() {
+    UI.clear();
+    UI.header("MAIN MENU");
+
+    var i;
+    for (i=0;i<this.items.length;i++) {
+      var y=35+i*38;
+
+      if (i===this.selected) {
+        g.fillRect(3,y-3,173,y+25);
+        g.setColor(1,1,1);
+      }
+
+      g.setFont("Vector",22);
+      g.setFontAlign(-1,-1);
+      g.drawString(this.items[i].name,10,y);
+      g.setColor(0,0,0);
+    }
+  },
+
+  v_button: function(b) {
+    if (b===UI.b_back || b===0) {
+      App.open(MainScreen);
+      return;
+    }
+
+    if (b===UI.b_up) {
+      this.selected=(this.selected+(this.num-1))%(this.num);
+    }
+
+    if (b===UI.b_down) {
+      this.selected=(this.selected+1)%this.num;
+    }
+
+    if (b===UI.b_ok) {
+      if (this.selected===0) App.open(CountdownScreen);
+      if (this.selected===1) App.open(StopwatchScreen);
+      if (this.selected===2) App.open(AppointmentsScreen);
+      if (this.selected===3) App.open(DrawScreen);
+      if (this.selected===4) App.open(PhoneScreen);
+      if (this.selected===5) App.open(ClockScreen);
+      return;
+    }
+
+    this.draw();
+  }
+};
+
+// ==================================================
+// COUNTDOWN SCREEN
+// ==================================================
+
+var CountdownScreen = {
+  duration: 300000,
+  remaining: 300000,
+  end: 0,
+  running: false,
+
+  getRemaining: function() {
+    if (this.running) {
+      return Math.max(0,this.end-Date.now());
+    }
+    return this.remaining;
+  },
+
+  start: function() {
+    if (this.running) {
+      this.remaining=this.getRemaining();
+      this.running=false;
+    } else {
+      if (this.remaining<=0) {
+        this.remaining=this.duration;
+      }
+
+      this.end=Date.now()+this.remaining;
+      this.running=true;
+    }
+  },
+
+  reset: function() {
+    this.running=false;
+    this.remaining=this.duration;
+  },
+
+  draw: function() {
+    UI.clear();
+    UI.header("COUNTDOWN");
+
+    var s=Math.ceil(this.getRemaining()/1000);
+
+    UI.center(UI.pad(Math.floor(s/60))+":"+UI.pad(s%60), 70,38);
+    UI.center(this.running?"RUNNING":"PAUSED",112,14);
+
+    UI.footer("RESET","");
+  },
+
+  v_button: function(b) {
+    if (b===UI.b_back) {
+      App.open(MenuScreen);
+      return;
+    }
+
+    if ((b===UI.b_down) || (b===UI.b_up)) {
+      var step = 30000;
+      if (b===UI.b_down) { this.duration -= step; }
+      if (b===UI.b_up) { this.duration += step; }
+      if (!this.running)
+        this.remaining = this.duration;
+    }
+
+    if (b===UI.b_F1) this.reset();
+    if (b===UI.b_ok) this.start();
+
+    this.draw();
+  },
+
+  tick: function() {
+    if (this.running && this.getRemaining()<=0) {
+      this.running=false;
+      this.remaining=0;
+      Bangle.buzz(500);
+      //Bangle.beep(500);
+    }
+
+    if (App.screen===this) this.draw();
+  }
+};
+
+// ==================================================
+// STOPWATCH SCREEN
+// ==================================================
+
+var StopwatchScreen = {
+  elapsed: 0,
+  started: 0,
+  running: false,
+
+  getElapsed: function() {
+    return this.elapsed+
+      (this.running ? Date.now()-this.started : 0);
+  },
+
+  start: function() {
+    if (this.running) {
+      this.elapsed=this.getElapsed();
+      this.running=false;
+    } else {
+      this.started=Date.now();
+      this.running=true;
+    }
+  },
+
+  reset: function() {
+    this.elapsed=0;
+    this.running=false;
+  },
+
+  draw: function() {
+    UI.clear();
+    UI.header("STOPWATCH");
+
+    var s=Math.floor(this.getElapsed()/1000);
+    UI.center(UI.pad(Math.floor(s/60))+":"+UI.pad(s%60), 70,38);
+    UI.center(this.running?"RUNNING":"PAUSED",112,14);
+
+    UI.footer("RESET","");
+  },
+
+  v_button: function(b) {
+    if (b===UI.b_back) {
+      App.open(MenuScreen);
+      return;
+    }
+
+    if (b===UI.b_F1) this.reset();
+    if (b===UI.b_ok) this.start();
+
+    this.draw();
+  },
+
+  tick: function() {
+    if (App.screen===this) this.draw();
+  }
+};
+
+// ==================================================
+// APPOINTMENTS SCREEN
+// ==================================================
+
+var AppointmentsScreen = {
+  selected: 0,
+
+  draw: function() {
+    UI.clear();
+    UI.header("APPOINTMENTS");
+
+    g.setFont("Vector",18);
+    g.setFontAlign(-1,-1);
+
+    if (this.selected===0) {
+      g.drawRect(3,27,173,54);
+    }
+
+    g.drawString("Add new",8,30);
+
+    var i;
+
+    for (i=0;i<3;i++) {
+      var a=App.appointments[i];
+      if (!a) continue;
+
+      var y=59+i*27;
+
+      if (this.selected===i+1) {
+        g.fillRect(3,y-3,173,y+21);
+        g.setColor(1,1,1);
+      }
+
+      g.drawString(a.title,8,y);
+      g.setColor(0,0,0);
+    }
+
+    UI.footer("","");
+  },
+
+  v_button: function(b) {
+    if (b===UI.b_back) {
+      App.open(MenuScreen);
+      return;
+    }
+
+    if (b===UI.b_up) {
+      this.selected=Math.max(0,this.selected-1);
+    }
+
+    if (b===UI.b_down) {
+      this.selected=Math.min(
+        App.appointments.length,
+        this.selected+1
+      );
+    }
+
+    if (b===UI.b_ok) {
+      if (this.selected===0) {
+        AppointmentEditScreen.init();
+        App.open(AppointmentEditScreen);
+        return;
+      }
+
+      App.appointments.splice(this.selected-1,1);
+      App.save();
+      this.selected=0;
+    }
+
+    this.draw();
+  }
+};
+
+// ==================================================
+// APPOINTMENT EDIT SCREEN
+// ==================================================
+
+var AppointmentEditScreen = {
+  title: "Appointment",
+  date: null,
+
+  init: function() {
+    this.title="Appointment";
+    this.date=new Date();
+    this.date.setMinutes(0);
+    this.field=0;
+  },
+
+  draw: function() {
+    UI.clear();
+    UI.header("NEW APPOINTMENT");
+
+    var labels=["TITLE","DATE","HOUR","MINUTE"];
+    var values=[
+      this.title,
+      UI.date(this.date),
+      this.date.getHours(),
+      this.date.getMinutes()
+    ];
+
+    var i;
+
+    for (i=0;i<4;i++) {
+      var y=32+i*29;
+
+      if (this.field===i) {
+        g.drawRect(2,y-3,173,y+23);
+      }
+
+      g.setFont("Vector",12);
+      g.setFontAlign(-1,-1);
+      g.drawString(labels[i],6,y);
+
+      g.setFont("Vector",16);
+      g.setFontAlign(1,-1);
+      g.drawString(values[i],168,y);
+    }
+
+    UI.footer("CH+","CH-");
+  },
+
+  v_button: function(b) {
+    if (b===UI.b_back) {
+      App.open(AppointmentsScreen);
+      return;
+    }
+
+    if (b===UI.b_up) {
+      this.field=(this.field+3)%4;
+    }
+
+    if (b===UI.b_down) {
+      this.field=(this.field+1)%4;
+    }
+
+    if (b===UI.b_F1 || b===UI.b_F2) {
+      var dir=b===UI.b_F1?1:-1;
+      var shift = 3600;
+
+      /* FIXME: 0 -> ignore */
+      if (this.field===1) { shift = 3600*24; }
+      if (this.field===2) { shift = 3600; }
+      if (this.field===3) { shift = 5*60; }
+      print("Shift: ", dir*shift);
+      this.date = new Date(this.date.getTime() + dir * shift * 1000);
+      print("New date: ", this.date);
+    }
+
+    if (b===UI.b_ok) {
+      if (this.field===3) {
+        /* FIXME */
+        App.appointments.push({
+          title:this.title,
+          date:this.date,
+          time:UI.pad(this.hour)+":"+UI.pad(this.minute)
+        });
+
+        App.save();
+        App.open(AppointmentsScreen);
+        return;
+      }
+
+      this.field++;
+    }
+
+    this.draw();
+  }
+};
+
+// ==================================================
+// INITIALIZATION / EVENT ROUTING
+// ==================================================
+
+function paper_init() {
+  App.load();
+
+  Bangle.loadWidgets();
+  Bangle.drawWidgets();
+
+  var prev_button = 0;
+  Bangle.on("touch",function(button,xy) {
+    App.touch(button, xy);  
+  });
+
+  setInterval(function() {
+      if (App.screen && App.screen.tick) {
+          App.screen.tick();
+      }
+      if (App.screen && App.screen.tick60) {
+          App.screen.tick60();
+      }
+      ink.now();
+  },1000);
+
+  App.open(MenuScreen);
+}
+
+paper_init();
+
 /*
  * Example application: time display
  */
 
-if (0) { /* Note: due to js being... bad languagee, you can't just reenable this using if (1) */
-  var cols = 3;
-  var rows = 10;
-  var lastSlot = -1;
+var ClockScreen = {
+    cols: 3,
+    rows: 10,
+    lastSlot: -1,
 
-  function drawClock() {
-    var now = new Date();
-    var slot = now.getMinutes() % (cols*rows);
-    // 29->30 transition is wrong, it goes from all white to all black
-    var ink = Math.floor(now.getMinutes() / (cols*rows)) % 2;
-    var w = g.getWidth();
-    var h = g.getHeight();
-    var cellW = w / cols;
-    var cellH = h / rows;
-    var i;
-    var col;
-    var row;
-    var x1;
-    var y1;
-    var x2;
-    var y2;
-    var time;
+    tick60: function () { ClockScreen.draw(); },
+    draw: function () {
+        var now = new Date();
+        var slot = now.getMinutes() % (ClockScreen.cols*ClockScreen.rows);
+        // 29->30 transition is wrong, it goes from all white to all black
+        var ink = Math.floor(now.getMinutes() / (ClockScreen.cols*ClockScreen.rows)) % 2;
+        var w = g.getWidth();
+        var h = g.getHeight();
+        var cellW = w / ClockScreen.cols;
+        var cellH = h / ClockScreen.rows;
+        var i;
+        var col;
+        var row;
+        var x1;
+        var y1;
+        var x2;
+        var y2;
+        var time;
 
-    // Redraw only when the minute changes.
-    if (slot === lastSlot) return;
-    lastSlot = slot;
+        // Redraw only when the minute changes.
+        if (slot === ClockScreen.lastSlot) return;
+        ClockScreen.lastSlot = slot;
 
-    g.setBgColor(1-ink, 1-ink, 1-ink);
-    g.clear();
+        g.setBgColor(1-ink, 1-ink, 1-ink);
+        g.clear();
 
-    for (i = 0; i < 30; i++) {
-      col = i % cols;
-      row = Math.floor(i / cols);
+        for (i = 0; i < 30; i++) {
+            col = i % ClockScreen.cols;
+            row = Math.floor(i / ClockScreen.cols);
 
-      x1 = Math.floor(col * cellW);
-      y1 = Math.floor(row * cellH);
-      x2 = Math.floor((col + 1) * cellW) - 1;
-      y2 = Math.floor((row + 1) * cellH) - 1;
+            x1 = Math.floor(col * cellW);
+            y1 = Math.floor(row * cellH);
+            x2 = Math.floor((col + 1) * cellW) - 1;
+            y2 = Math.floor((row + 1) * cellH) - 1;
 
-      if (i < slot) {
-        g.setColor(ink, ink, ink);
-        g.fillRect(x1, y1, x2, y2);
-      }
+            if (i < slot) {
+                g.setColor(ink, ink, ink);
+                g.fillRect(x1, y1, x2, y2);
+            }
 
-      if (0) {
-        g.setColor(1, 1, 1);
-        g.drawRect(x1, y1, x2, y2);
-      }
+            if (0) {
+                g.setColor(1, 1, 1);
+                g.drawRect(x1, y1, x2, y2);
+            }
 
-      if (i === slot) {
-        time = ("0" + now.getHours()).slice(-2) + ":" +
-          ("0" + now.getMinutes()).slice(-2);
+            if (i === slot) {
+                time = ("0" + now.getHours()).slice(-2) + ":" +
+                    ("0" + now.getMinutes()).slice(-2);
 
-        print("Time", time);
+                print("Time", time);
 
-        g.setColor(ink, ink, ink);
-        g.setFont("bitmap", 3);
-        g.setFontAlign(0, 0);
-        g.drawString(time, (x1 + x2) / 2, (y1 + y2) / 2);
-      }
+                g.setColor(ink, ink, ink);
+                g.setFont("Vector", 22);
+                g.setFontAlign(0, 0);
+                g.drawString(time, (x1 + x2) / 2, (y1 + y2) / 2);
+            }
+        }
     }
-
-    g.flip();
-    __redraw = 1;
-  }
-
-//  drawClock();
-//  setInterval(drawClock, 1000);
 }
-
 
 /*
  * Example application: drawing
@@ -1293,136 +1873,116 @@ allow brush selection and white/black color select.
 
 */
 
-if (0) { /* Note: due to js being... bad languagee, you can't just reenable this using if (1) */
-  var W = g.getWidth();
-  var H = g.getHeight();
-  var WIDGETS = 0;
-  var TOOLBAR = WIDGETS+26;
-  var color = 0;
-  var brush = 2;
-  var brushes = [1, 2, 4];
-  var last = null;
+var DrawScreen = {
+    WIDGETS: 0,
+    TOOLBAR: this.WIDGETS+26,
+    color: 0,
+    brush: 2,
+    brushes: [1, 2, 4],
+    last: null,
 
-  function black() {
-    g.setColor(0, 0, 0);
-  }
-
-  function white() {
-    g.setColor(1, 1, 1);
-  }
-
-  function toolbar() {
-    white();
-    g.fillRect(0, WIDGETS, W, TOOLBAR);
-
-    black();
-    g.drawLine(0, TOOLBAR, W, TOOLBAR);
-
-    g.setFont("Vector", (TOOLBAR - WIDGETS) * 0.5);
-
-    var y1 = WIDGETS + 4;
-    var y2 = y1 + 4;
-    var y3 = WIDGETS + TOOLBAR - 4;
-
-    // Black brush
-    g.fillRect(5, y1, 40, y3);
-    g.setColor(1, 1, 1);
-    g.drawString("B", 19, y2);
-
-    // White brush
-    g.setColor(1, 1, 1);
-    g.fillRect(48, y1, 83, y3);
-    black();
-    g.drawRect(48, y1, 83, y3);
-    g.drawString("W", 58, y2);
-
-    // Brush size
-    black();
-    g.drawString("S" + brush, 91, y2);
-
-    // Clear
-    g.drawRect(137, y1, 171, y3);
-    g.drawString("CLR", 140, y2);
-  }
-
-  function clearCanvas() {
-    white();
-    g.fillRect(0, TOOLBAR+1, W - 1, H - 1);
-  }
-
-  function drawPoint(x, y, px, py) {
-    g.setColor(color, color, color);
-    //g.setLineWidth(brushes[brush - 1]);
-
-    if (px !== undefined) {
-      g.drawLine(px, py, x, y);
-    } else {
-      g.fillCircle(x, y, brushes[brush - 1]);
-    }
-  }
-
-  function redraw() {
-    toolbar();
-  }
-
-  function touch(e) {
-    if (e.y < WIDGETS || e.y > TOOLBAR) return;
-
-    if (e.x < 46) {
-      print("Draw");
-      color = 0;
-    } else if (e.x < 87) {
-      print("Erase");
-      color = 1;
-    } else if (e.x < 134) {
-      brush++;
-      if (brush > 3) brush = 1;
-      print("Brush", brush);
-    } else {
-      print("Clear");
-      clearCanvas();
-    }
-
-    last = null;
-    redraw();
-  }
-
-  function drag(e) {
-    if (e.b) {
-      if (e.y > TOOLBAR) {
-        var y = e.y;
-        var x = e.x;
-
-        drawPoint(x, y,
-                  last ? last.x : undefined,
-                  last ? last.y : undefined);
-
-        last = {x:x, y:y};
-      } else touch(e);
-    } else {
-      ink.update();
-      last = null;
-    }
-  }
-
-  // Start application
-  g.clear(1);
-  clearCanvas();
-  Bangle.loadWidgets();
-  Bangle.drawWidgets();
-  toolbar();
-
-  Bangle.on('drag', drag);
-
-  if (0)
-  Bangle.setUI({
-    mode: "custom",
-    back: function() {
-      load();
+    black: function () {
+        g.setColor(0, 0, 0);
     },
-    drag: drag
-  });
-}
+
+    white: function () {
+        g.setColor(1, 1, 1);
+    },
+
+    toolbar: function () {
+        DrawScreen.white();
+        g.fillRect(0, DrawScreen.WIDGETS, UI.W, DrawScreen.TOOLBAR);
+
+        DrawScreen.black();
+        g.drawLine(0, DrawScreen.TOOLBAR, UI.W, DrawScreen.TOOLBAR);
+
+        g.setFont("Vector", (DrawScreen.TOOLBAR - DrawScreen.WIDGETS) * 0.5);
+
+        var y1 = DrawScreen.WIDGETS + 4;
+        var y2 = y1 + 4;
+        var y3 = DrawScreen.WIDGETS + DrawScreen.TOOLBAR - 4;
+
+        // Black brush
+        g.fillRect(5, y1, 40, y3);
+        g.setColor(1, 1, 1);
+        g.drawString("B", 19, y2);
+
+        // White brush
+        g.setColor(1, 1, 1);
+        g.fillRect(48, y1, 83, y3);
+        DrawScreen.black();
+        g.drawRect(48, y1, 83, y3);
+        g.drawString("W", 58, y2);
+
+        // Brush size
+        DrawScreen.black();
+        g.drawString("S" + DrawScreen.brush, 91, y2);
+
+        // Clear
+        g.drawRect(137, y1, 171, y3);
+        g.drawString("CLR", 140, y2);
+    },
+
+    clearCanvas: function () {
+        DrawScreen.white();
+        g.fillRect(0, DrawScreen.TOOLBAR+1, UI.W - 1, UI.H - 1);
+    },
+
+    drawPoint: function (x, y, px, py) {
+        g.setColor(DrawScreen.color, DrawScreen.color, DrawScreen.color);
+        //g.setLineWidth(brushes[brush - 1]);
+
+        if (px !== undefined) {
+            g.drawLine(px, py, x, y);
+        } else {
+            g.fillCircle(x, y, DrawScreen.brushes[DrawScreen.brush - 1]);
+        }
+    },
+
+    draw: function () {
+        DrawScreen.toolbar();
+    },
+
+    touch: function(e) {
+        if (e.y < DrawScreen.WIDGETS || e.y > DrawScreen.TOOLBAR) return;
+
+        if (e.x < 46) {
+            print("Draw");
+            DrawScreen.color = 0;
+        } else if (e.x < 87) {
+            print("Erase");
+            DrawScreen.color = 1;
+        } else if (e.x < 134) {
+            DrawScreen.brush++;
+            if (DrawScreen.brush > 3) DrawScreen.brush = 1;
+            print("Brush", DrawScreen.brush);
+        } else {
+            print("Clear");
+            DrawScreen.clearCanvas();
+        }
+
+        DrawScreen.last = null;
+        DrawScreen.draw();
+    },
+
+    drag: function(e) {
+        if (e.b) {
+            if (e.y > DrawScreen.TOOLBAR) {
+                var y = e.y;
+                var x = e.x;
+
+                drawPoint(x, y,
+                          DrawScreen.last ? DrawScreen.last.x : undefined,
+                          DrawScreen.last ? DrawScreen.last.y : undefined);
+
+                DrawScreen.last = {x:x, y:y};
+            } else touch(e);
+        } else {
+            ink.now();
+            DrawScreen.last = null;
+        }
+    }
+};
 
 /*
  * Real application: phone monitor
@@ -1602,7 +2162,7 @@ function drawWatch(x, y, width, now, signalLevel, battery) {
     print("Drawwatch: all ok");
 }
 
-var watch = {
+var PhoneScreen = {
     // Configuration
     // In reality, +30 pixels horizontally, +15 vertically
 
@@ -1685,7 +2245,7 @@ var watch = {
 
     newMsg: function(msg) {
         this.jump(1, 1);
-        g.setFont("Vector", 22);
+        g.setFont("Vector", 14);
         g.setFontAlign(-1, -1);
         g.drawString(msg, this.base_x, this.base_y);
         this.jump(1, 1);
@@ -1703,6 +2263,8 @@ var watch = {
         }, 60000);
     },
 
+    tick60: function() { PhoneScreen.draw() },
+
     draw: function() {
         var now = new Date();
 
@@ -1715,7 +2277,6 @@ var watch = {
         this.last_hour = hour;
 
         drawWatch(this.x, this.y, this.width, now, this.signalLevel(), this.battery);
-        ink.now();
     },
 
     // Convert RSSI to percentage
@@ -1736,18 +2297,18 @@ var watch = {
 
 var t = {
     sleep: function(test) {
-  print("bat voltage", __get_hardware(0x102));
-  print("bat current", __get_hardware(0x104));
-  print("bat percent", __get_hardware(0x105));
-  print("remaining capacity", __get_hardware(0x106));
-  __enter_sleep(5000, test);
-  cur =	__get_hardware(0x104);
-  print("Woke up");
-  print("bat current", __get_hardware(0x104));
-  print("bat percent", __get_hardware(0x105));
-  print("remaining capacity", __get_hardware(0x106));
-  watch.newMsg("" + cur);
-  print("bat current", __get_hardware(0x104));
+        print("bat voltage", __get_hardware(0x102));
+        print("bat current", __get_hardware(0x104));
+        print("bat percent", __get_hardware(0x105));
+        print("remaining capacity", __get_hardware(0x106));
+        __enter_sleep(5000, test);
+        cur =	__get_hardware(0x104);
+        print("Woke up");
+        print("bat current", __get_hardware(0x104));
+        print("bat percent", __get_hardware(0x105));
+        print("remaining capacity", __get_hardware(0x106));
+        PhoneScreen.newMsg("" + cur);
+        print("bat current", __get_hardware(0x104));
         print("bat current", cur);
         print("...test was", test);
     }
@@ -1759,16 +2320,19 @@ g.reset();
  * Startup
  */
 
-watch.init();
 
 function at_periodic() {
     print("at periodic");
     at.periodic();
-    watch.draw(); // FIXME: We want to do it periodically, and we want it after modem cycle ends
+    PhoneScreen.draw(); // FIXME: We want to do it periodically, and we want it after modem cycle ends
 }
 
-at_periodic();
-//var at_timer = setInterval(at_periodic, at.period);
+/* Phone stuff */
+if (0) {
+    PhoneScreen.init();
+    at_periodic();
+    //var at_timer = setInterval(at_periodic, at.period);
+}
 
 // FIXME: There really should be ^@ at end of file, but that interferes with git
  

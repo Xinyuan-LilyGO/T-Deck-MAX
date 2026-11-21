@@ -178,7 +178,7 @@ void keypad_loop(void)
         if (c == KEYPAD_KEY_NONE) {
             return;
         }
-        Serial.printf("k=%d, v=%d, press:%d, %d, %s\n", k, v, row, col, keypad_key_name(c));
+        printf("k=%d, v=%d, press:%d, %d, %s\n", k, v, row, col, keypad_key_name(c));
         // if(keypad_listener)
         //     keypad_listener(state, c);
         

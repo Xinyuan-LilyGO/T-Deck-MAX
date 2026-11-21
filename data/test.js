@@ -285,3 +285,18 @@ App.screen.draw();
 
 App.screen = PhoneScreen;
 App.screen.draw();
+
+App.screen = CommandScreen;
+App.screen.draw();
+App.screen.key("a");
+App.screen.key("h");
+App.screen.key("o");
+App.screen.key("j");
+App.screen.key("\n");
+App.screen.execute();
+
+print(String.fromCharCode(65))
+
+App.screen = DemoScreen;
+App.screen.draw();
+

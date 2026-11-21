@@ -62,8 +62,9 @@ function __touch(d, x, y) {
 }
 
 function __key(press, v) {
-  /* FIXME */
-  print('Key:', press, v);
+    /* FIXME: going through Bangle.on would be nicer */
+    print('Key:', press, v);
+    App.key(press, v);
   return 0;
 }
 
@@ -1309,6 +1310,12 @@ var App = {
     }
   },
 
+  key: function(press, val) {
+      if (this.screen && this.screen.key) {
+                this.screen.key(press, val);
+      }
+  },
+
   touch: function(button, xy) {
     if (this.screen && this.screen.touch) {
       this.screen.touch(button, xy);
@@ -1401,7 +1408,7 @@ var MainScreen = {
 
 var MenuScreen = {
   selected: 1,
-  num: 5,
+  num: 7,
 
   items: [
     {name:"Countdown",screen:null},
@@ -1409,7 +1416,9 @@ var MenuScreen = {
     {name:"Appointments",screen:null},
     {name:"Draw",screen:null},
     {name:"Phone",screen:null},
-    {name:"Clock",screen:null}
+    {name:"Clock",screen:null},
+    {name:"Command",screen:null},
+    {name:"Demo",screen:null}
   ],
 
   draw: function() {
@@ -1453,6 +1462,8 @@ var MenuScreen = {
       if (this.selected===3) App.open(DrawScreen);
       if (this.selected===4) App.open(PhoneScreen);
       if (this.selected===5) App.open(ClockScreen);
+      if (this.selected===6) App.open(CommandScreen);
+      if (this.selected===7) App.open(DemoScreen);
       return;
     }
 
@@ -1596,6 +1607,506 @@ var StopwatchScreen = {
     if (App.screen===this) this.draw();
   }
 };
+
+// ==================================================
+// COMMAND SCREEN
+// ==================================================
+
+var CommandScreen = {
+  command: "",
+  deleted: [],
+  cursor: 0,
+
+  history: [],
+  historyIndex: 0,
+
+  output: [],
+  scroll: 0,
+
+  // Return command without deleted characters
+  getCommand: function() {
+    var s = "";
+    for (var i = 0; i < this.command.length; i++) {
+      if (!this.deleted[i]) s += this.command[i];
+    }
+    return s;
+  },
+
+  // Insert character at cursor
+  insert: function(ch) {
+    this.command =
+      this.command.substring(0, this.cursor) +
+      ch +
+      this.command.substring(this.cursor);
+
+    this.deleted.splice(this.cursor, 0, false);
+    this.cursor++;
+  },
+
+  // Strike through previous character
+  backspace: function() {
+    if (this.cursor > 0) {
+      this.deleted[this.cursor - 1] = true;
+      this.cursor--;
+    }
+  },
+
+  // Strike through next character
+  deleteForward: function() {
+    if (this.cursor < this.command.length) {
+      this.deleted[this.cursor] = true;
+    }
+  },
+
+    key: function(press, v) {
+        if (!press)
+            return;
+        this.x_key(String.fromCharCode(v));
+    },
+
+  // Keyboard input
+  x_key: function(key) {
+    if (typeof key === "string") {
+      if (key === "\b") {
+        this.backspace();
+      } else if (key === "\x7F") {
+        this.deleteForward();
+      } else if (key === "\n" || key === "\r") {
+        this.execute();
+        return;
+      } else if (key.length === 1) {
+        this.insert(key);
+      }
+    } else {
+      switch (key) {
+        case 8:
+          this.backspace();
+          break;
+        case 13:
+          this.execute();
+          return;
+        case 37:
+          this.cursor = Math.max(0, this.cursor - 1);
+          break;
+        case 39:
+          this.cursor = Math.min(this.command.length, this.cursor + 1);
+          break;
+        case 38:
+          this.navigateHistory(-1);
+          break;
+        case 40:
+          this.navigateHistory(1);
+          break;
+      }
+    }
+
+    this.draw();
+  },
+
+    stringWidth: function(s) {
+        return 10;
+    },
+
+  // Draw screen
+  draw: function() {
+    var W = g.getWidth();
+    var H = g.getHeight();
+
+    g.clear();
+
+    // Header
+    g.setColor(0, 0, 0);
+    g.setFont("Vector", 16);
+    g.drawString("COMMAND", 4, 4);
+    g.drawLine(0, 16, W, 16);
+
+    // Output
+    var lineHeight = 10;
+    var maxLines = Math.floor((H - 48) / lineHeight);
+
+    var start = Math.max(0, this.output.length - maxLines - this.scroll);
+    var end = Math.min(this.output.length, start + maxLines);
+
+    for (var i = start; i < end; i++) {
+      g.drawString(this.output[i], 4, 20 + (i - start) * lineHeight);
+    }
+
+    // Input area
+    var y = H - 24;
+    g.drawLine(0, y - 3, W, y - 3);
+
+    g.drawString(">", 4, y + 3);
+
+    // Render characters, including deleted ones
+    var x = 14;
+    var cursorX = x;
+
+    for (var i = 0; i < this.command.length; i++) {
+      var ch = this.command[i];
+        var cw = this.stringWidth(ch); /* FIXME */
+
+      if (i === this.cursor) cursorX = x;
+
+      g.drawString(ch, x, y + 3);
+
+      if (this.deleted[i]) {
+        g.drawLine(
+          x,
+          y + 7,
+          x + Math.max(1, cw - 1),
+          y + 7
+        );
+      }
+
+      x += cw;
+    }
+
+    if (this.cursor === this.command.length) {
+      cursorX = x;
+    }
+
+    // Cursor
+    g.drawLine(cursorX, y + 2, cursorX, y + 11);
+  },
+
+  // Move through command history
+  navigateHistory: function(direction) {
+    if (!this.history.length) return;
+
+    this.historyIndex += direction;
+    this.historyIndex = Math.max(0, Math.min(this.history.length, this.historyIndex));
+    this.command = this.historyIndex === this.history.length ? "" : this.history[this.historyIndex];
+
+    this.deleted = [];
+
+    for (var i = 0; i < this.command.length; i++) {
+      this.deleted.push(false);
+    }
+
+    this.cursor = this.command.length;
+  },
+
+  // Execute command
+  execute: function() {
+    var cmd = this.getCommand().trim();
+
+    if (!cmd) {
+      this.command = "";
+      this.deleted = [];
+      this.cursor = 0;
+      this.draw();
+      return;
+    }
+
+    this.output.push("> " + cmd);
+
+    this.history.push(cmd);
+    this.historyIndex = this.history.length;
+
+    this.command = "";
+    this.deleted = [];
+    this.cursor = 0;
+    this.scroll = 0;
+
+    try {
+        var result = "a result";
+        if (result !== undefined && result !== null) {
+          this.print(result);
+        }
+    } catch (e) {
+      this.print("Error: " + e);
+    }
+
+    this.draw();
+  },
+
+  // Print output
+  print: function(text) {
+    var lines = String(text).split("\n");
+
+    for (var i = 0; i < lines.length; i++) {
+      this.output.push(lines[i]);
+    }
+  },
+
+  // Clear output
+  clear: function() {
+    this.output = [];
+    this.scroll = 0;
+    this.draw();
+  },
+
+  // Touch interaction
+  touch: function(x, y) {
+    var H = g.getHeight();
+
+    if (y >= H - 24) {
+      // Position cursor according to character width
+      var target = Math.max(0, x - 14);
+      var pos = 0;
+      var width = 0;
+
+      while (pos < this.command.length) {
+        var cw = this.stringWidth(this.command[pos]);
+
+        if (width + cw / 2 >= target) break;
+
+        width += cw;
+        pos++;
+      }
+
+      this.cursor = pos;
+    } else {
+      // Scroll output
+      if (y < H / 2) {
+        this.scroll = Math.min(
+          this.output.length,
+          this.scroll + 1
+        );
+      } else {
+        this.scroll = Math.max(0, this.scroll - 1);
+      }
+    }
+
+    this.draw();
+  },
+
+  // Show screen
+  show: function() {
+    this.draw();
+  },
+
+  x_draw: function() {
+    UI.clear();
+    UI.header("COMMAND LINE");
+
+    UI.center(this.command, 70,38);
+    UI.center("hello world",112,14);
+
+    UI.footer("","");
+  },
+
+  v_button: function(b) {
+    if (b===UI.b_back) {
+      App.open(MenuScreen);
+      return;
+    }
+
+    this.draw();
+  },
+};
+
+// ==================================================
+// DEMO SCREEN
+// ==================================================
+
+var DemoScreen = {
+  // Configuration
+  duration: 60 * 60 * 1000,
+  refreshInterval: 10 * 1000,
+
+  minAge: -1,
+  maxAge: -1,
+
+  cols: 6,
+  rows: 6,
+
+  // Grid geometry
+  x: 8,
+  y: 28,
+  cellW: 28,
+  cellH: 20,
+
+  // Runtime state
+  cells: [],
+  started: false,
+  finished: false,
+  startTime: 0,
+  endTime: 0,
+
+  // Initialize cells
+  init: function() {
+    this.cells = [];
+
+      this.minAge = 0;
+      this.maxAge = this.duration;
+      this.refreshInterval = this.duration / 60;
+
+    for (var i = 0; i < this.cols * this.rows; i++) {
+      this.cells.push({
+        black: Math.random() < 0.95,
+        age: this.minAge + Math.random() * (this.maxAge - this.minAge),
+        lastFlip: 0,
+        stopped: false,
+        flips: 0
+      });
+    }
+
+    this.started = false;
+    this.finished = false;
+    this.startTime = 0;
+    this.endTime = 0;
+  },
+
+  // Start test
+  start: function() {
+    this.init();
+
+    var now = Date.now();
+
+    this.started = true;
+    this.startTime = now;
+    this.endTime = now + this.duration;
+
+    for (var i = 0; i < this.cells.length; i++) {
+      this.cells[i].lastFlip = now;
+    }
+
+    this.draw();
+  },
+
+  // Draw individual cell
+  drawCell: function(i) {
+    var col = i % this.cols;
+    var row = Math.floor(i / this.cols);
+
+    var x = this.x + col * this.cellW;
+    var y = this.y + row * this.cellH;
+
+    var cell = this.cells[i];
+
+    g.setColor(cell.black ? 0 : 1, cell.black ? 0 : 1, cell.black ? 0 : 1);
+    g.fillRect(
+      x,
+      y,
+      x + this.cellW,
+      y + this.cellH
+    );
+
+  },
+
+  // Draw screen
+  draw: function() {
+    UI.clear();
+    UI.header("E-PAPER TEST");
+
+    for (var i = 0; i < this.cells.length; i++) {
+        this.drawCell(i);
+    }
+
+      {
+          var x, y;
+          g.setColor(1,1,1);
+          for (x = 0; x<this.rows; x++)
+              g.fillRect(this.x+x*this.cellW + 10, 0, this.x+x*this.cellW + 15, g.getHeight());
+          g.setColor(0,0,0);
+          for (y = 0; y<this.cols; y++)
+              g.fillRect(0, this.y+y*this.cellH + 8, g.getWidth(), this.y+y*this.cellH + 12);
+      }
+
+    var now = Date.now();
+    var elapsed = this.started
+      ? Math.min(now - this.startTime, this.duration)
+      : 0;
+
+    var seconds = Math.floor(elapsed / 1000);
+    var status = "READY";
+
+    if (this.started && !this.finished) { status = "RUNNING"; }
+    if (this.finished) { status = "INVERTED"; }
+
+    UI.center(status, 158, 10);
+
+    UI.footer("BACK", this.started ? "" : "START");
+  },
+
+  // Periodic update
+  tick: function() {
+    if (App.screen !== this) return;
+    if (!this.started || this.finished) return;
+
+      var now = Date.now();
+
+      print("Test percent",  (now - this.startTime) / this.duration);
+
+    // Overall test finished
+    if (now >= this.endTime) {
+      this.finish();
+      return;
+    }
+
+    var changed = false;
+
+    for (var i = 0; i < this.cells.length; i++) {
+      var cell = this.cells[i];
+
+      if (cell.stopped) continue;
+
+      // Stop refreshing this cell after its individual age
+        if (now - this.startTime >= cell.age) {
+            cell.black = !cell.black;
+        cell.stopped = true;
+          changed = true;
+          print("Cell", i, "stops");
+        continue;
+      }
+
+      // Periodically invert cell
+      if (now - cell.lastFlip >= this.refreshInterval) {
+        cell.black = !cell.black;
+        cell.lastFlip = now;
+        cell.flips++;
+          changed = true;
+          print("Cell", i, "flipping");
+      }
+    }
+
+    if (changed) {
+      this.draw();
+    }
+  },
+
+  // Final simultaneous inversion
+  finish: function() {
+    for (var i = 0; i < this.cells.length; i++) {
+      this.cells[i].black = !this.cells[i].black;
+    }
+
+    this.finished = true;
+    this.started = false;
+
+    this.draw();
+
+    Bangle.buzz(500);
+  },
+
+  // Buttons
+  v_button: function(b) {
+    if (b === UI.b_back) {
+      App.open(MenuScreen);
+      return;
+    }
+
+    if (b === UI.b_F1) {
+      this.start();
+      return;
+    }
+
+    if (b === UI.b_ok && !this.started) {
+      this.start();
+      return;
+    }
+
+    this.draw();
+  },
+
+  // Enter screen
+  show: function() {
+    this.init();
+    this.draw();
+  }
+};
+
 
 // ==================================================
 // APPOINTMENTS SCREEN
@@ -2200,12 +2711,16 @@ var PhoneScreen = {
         this.move();
     },
 
-    jump: function(sx, sy) {
-        while (1) {
-            if (this.block + 1 >= this.numx*this.numy) {
+    cls: function() {
                 this.block = 0;
                 ink.cls();
                 this.jump_to();
+    },
+
+    jump: function(sx, sy) {
+        while (1) {
+            if (this.block + 1 >= this.numx*this.numy) {
+                this.cls();
                 return;
             }
             this.block += 1;
@@ -2263,11 +2778,8 @@ var PhoneScreen = {
         }, 60000);
     },
 
-    tick60: function() { PhoneScreen.draw() },
-
-    draw: function() {
+    tick60: function() {
         var now = new Date();
-
         var hour = now.getHours();
         var minute = now.getMinutes();
 
@@ -2277,6 +2789,11 @@ var PhoneScreen = {
         this.last_hour = hour;
 
         drawWatch(this.x, this.y, this.width, now, this.signalLevel(), this.battery);
+    },
+
+    draw: function() {
+        this.cls();
+        this.tick60();
     },
 
     // Convert RSSI to percentage

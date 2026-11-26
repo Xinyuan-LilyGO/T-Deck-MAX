@@ -906,6 +906,253 @@ var at = {
         if (at.powersave > 1)
             __enter_sleep(this.period, 3);
     },
+
+    weather: function() {
+        print("Weather: HTTP init");
+        at.cmd("AT+HTTPINIT", at.weather_1);
+    },
+
+    weather_1: function() {
+        print("Weather: Set URL");
+
+        at.cmd(
+            'AT+HTTPPARA="URL","http://api.open-meteo.com/v1/forecast?latitude=50.0755&longitude=14.4272&current=temperature_2m,relative_humidity_2m"',
+            at.weather_2
+        );
+    },
+
+    weather_2: function() {
+        print("Weather: HTTP GET");
+        at.cmd("AT+HTTPACTION=0", at.weather_3);
+    },
+
+    weather_3: function() {
+        print("Weather: Wait for HTTPACTION");
+
+        // HTTPACTION is usually an asynchronous URC.
+        // Wait until modem reports HTTP status and response length.
+        setTimeout(at.weather_4, 10000);
+    },
+
+    weather_4: function() {
+        print("Weather: Read response");
+
+        // Example response length: 450 bytes
+        at.cmd("AT+HTTPREAD=0,120", at.weather_5);
+    },
+
+    weather_5: function(response) {
+        print("Weather: Process JSON");
+
+        print(response);
+
+        // Extract JSON from modem response.
+        // Adapt this part to the actual response format
+        // returned by your at.cmd() implementation.
+
+        var jsonStart = response.indexOf("{");
+        var jsonEnd = response.lastIndexOf("}");
+
+        if (jsonStart >= 0 && jsonEnd > jsonStart) {
+            var jsonText = response.substring(jsonStart, jsonEnd + 1);
+
+            try {
+                var data = JSON.parse(jsonText);
+
+                print("Latitude: " + data.latitude);
+                print("Longitude: " + data.longitude);
+
+                if (data.current) {
+                    print("Temperature: " +
+                          data.current.temperature_2m + " C");
+
+                    print("Humidity: " +
+                          data.current.relative_humidity_2m + " %");
+                }
+            }
+            catch (e) {
+                print("Weather: JSON parse error");
+            }
+        }
+
+        print("Weather: HTTP cleanup");
+        at.cmd("AT+HTTPTERM", at.weather_done);
+    },
+
+    weather_done: function() {
+        print("Weather: Finished");
+    },
+
+    ping: function() {
+        print("Ping: Start");
+
+        at.cmd('AT+CPING="8.8.8.8",1,1,64,1000,10000,255',
+               at.ping_1);
+    },
+
+    ping_1: function() {
+        print("Ping: Command accepted");
+
+        // FIXME: should catch ping output.
+        // Wait for asynchronous +CPING response
+        setTimeout(at.ping_timeout, 12000);
+    },
+
+    ping_timeout: function() {
+        print("Ping: Timeout - no response");
+    },
+
+    ping_result: function(line) {
+        print("Ping: Result received");
+
+        print(line);
+
+        // Example:
+        // +CPING: 1,8.8.8.8,92,110,114
+
+        var parts = line.split(",");
+
+        if (parts.length >= 5) {
+            var result = parseInt(parts[0].split(":")[1]);
+            var host = parts[1];
+            var min = parseInt(parts[2]);
+            var avg = parseInt(parts[3]);
+            var max = parseInt(parts[4]);
+
+            if (result == 1) {
+                print("Ping OK: " + host);
+                print("Min: " + min + " ms");
+                print("Avg: " + avg + " ms");
+                print("Max: " + max + " ms");
+                this.last_ok = Date.now();
+            }
+            else {
+                print("Ping failed");
+            }
+        }
+    },
+
+    gprs: function() {
+        print("GPRS: Configure PDP context");
+
+        at.cmd('AT+CGDCONT=1,"IP","internet"',
+               at.gprs_1);
+    },
+
+    gprs_1: function() {
+        print("GPRS: Check network attachment");
+
+        at.cmd("AT+CGATT?", at.gprs_2);
+    },
+
+    gprs_2: function(response) {
+        print("GPRS: Process attachment status");
+
+        // Expected response:
+        // +CGATT: 1
+        //
+        // 1 = attached
+        // 0 = detached
+
+        if (response && response.indexOf("+CGATT: 1") >= 0) {
+            print("GPRS: Already attached");
+            at.gprs_done();
+        }
+        else {
+            print("GPRS: Not attached, attaching...");
+            at.cmd("AT+CGATT=1", at.gprs_3);
+        }
+    },
+
+    gprs_3: function() {
+        print("GPRS: Attach command accepted");
+
+        // Verify attachment
+        at.cmd("AT+CGATT?", at.gprs_4);
+    },
+
+    gprs_4: function(response) {
+        if (response && response.indexOf("+CGATT: 1") >= 0) {
+            print("GPRS: Successfully attached");
+            at.gprs_done();
+        }
+        else {
+            print("GPRS: Attachment failed");
+        }
+    },
+
+    gprs_done: function() {
+        print("GPRS: Ready");
+    },
+
+    sms: function(callback) {
+        this.sms_callback = callback;
+
+        print("SMS: Initialize");
+
+        at.cmd("AT+CMGF=1", at.sms_1);
+    },
+
+    sms_1: function() {
+        print("SMS: Select message storage");
+
+        at.cmd('AT+CPMS="SM","SM","SM"', at.sms_2);
+    },
+
+    sms_2: function() {
+        print("SMS: List messages");
+
+        at.cmd('AT+CMGL="ALL"', at.sms_3);
+    },
+
+    sms_3: function(response) {
+        print("SMS: Process message list");
+
+        at.sms_parse(response);
+
+        print("SMS: Listing complete");
+    },
+
+    sms_parse: function(response) {
+        if (!response)
+            return;
+
+        var lines = response.split(/\r?\n/);
+        var msg = null;
+
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i].trim();
+
+            if (line.indexOf("+CMGL:") == 0) {
+
+                // Deliver previous message
+                if (msg)
+                    this.sms_deliver(msg);
+
+                var p = line.substring(6).split(",");
+
+                msg = {
+                    index: parseInt(p[0]),
+                    status: p[1].replace(/"/g, ""),
+                    sender: p[2].replace(/"/g, ""),
+                    date: p[4].replace(/"/g, ""),
+                    text: ""
+                };
+            }
+            else if (msg && line != "" &&
+                     line != "OK") {
+
+                if (msg.text != "")
+                    msg.text += "\n";
+
+                msg.text += line;
+            }
+        }
+
+        // Deliver last message
+        if (msg)
+            this.sms_deliver(msg);
+    },
     
     from_modem: function(flags, msg) {
         msg = this.sanitize(msg);
@@ -938,7 +1185,8 @@ var at = {
       }
 
       if (msg.startsWith("+CUSD:")) {
-        // FIXME: parse ussd
+          // FIXME: parse ussd
+          print("Ussd full: ", msg);
         this.on_ussd(msg.slice(10));
         return;
       }

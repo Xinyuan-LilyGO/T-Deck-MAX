@@ -93,7 +93,6 @@ static char phone_end_reason[UI_PHONE_STATUS_LEN] = {0};
 static void factory_touch_key_event(uint8_t key_id, bool pressed, void *user_data)
 {
     (void)user_data;
-    printf("touch: id %d, press %d\n", key_id, pressed);
     if (pressed && key_id < 3) {
         scr_mgr_pop(false);
     }
@@ -994,13 +993,11 @@ static void a7682_task(void *param)
             if (line_len < (sizeof(line_buf) - 1U)) {
                 line_buf[line_len++] = ch;
             } else {
-	    printf("Modem line too long, ignoring characters\n");
                 line_len = 0;
             }
         }
 
         ui_phone_state_t state = phone_snapshot_state();
-	// If call is active, periodically do +CLCC
         if ((state == UI_PHONE_STATE_OUTGOING ||
              state == UI_PHONE_STATE_INCOMING ||
              state == UI_PHONE_STATE_ACTIVE) &&
@@ -1174,8 +1171,6 @@ static void listDir(fs::FS &fs, const char * dirname, uint8_t levels){
         file = root.openNextFile();
     }
 }
-
-RTC_DATA_ATTR unsigned long key = 0x12345678;
 
 void setup_xl9555_gpios(void)
 {
@@ -1361,13 +1356,6 @@ void setup(void)
     setCpuFrequencyMhz(240);
     Serial.begin(115200);
     Serial.print("setup: At 240 MHz, serial ready\n");
-    if (key == 0x12345678)
-        Serial.print("key is 12\n");
-    else if (key == 0xdeadbeef)
-        Serial.print("key is de\n");
-    else
-	Serial.print("key is something else\n");
-    key = 0xdeadbeef;
 
     setup_hardware();
 
@@ -1386,8 +1374,6 @@ uint32_t tick = 0;
 
 void loop(void)
 {
-    //Serial.printf("Free stack: %u bytes\n", uxTaskGetStackHighWaterMark(NULL));
-		  
     lv_task_handler();
     keypad_loop();
 

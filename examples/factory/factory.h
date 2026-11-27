@@ -71,7 +71,6 @@ void disp_sleep(char *msg);
 
 void setup_hardware(void);
 
-bool A7682E_init(void);
 int phone_script_cmd(const char *at_cmd);
 
 #endif

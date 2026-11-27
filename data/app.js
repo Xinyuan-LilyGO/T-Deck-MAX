@@ -1482,10 +1482,10 @@ var Storage = 0;
 // ==================================================
 
 var UI = { /* FIXME */
-  width: 176,
-  height: 176,
-  W: 176,
-  H: 176,
+  width: g.getWidth(),
+  height: g.getHeight(),
+  W: g.getWidth(),
+  H: g.getHeight(),
 
   b_F1: 0,
   b_up: 1,
@@ -2525,36 +2525,6 @@ var AppointmentEditScreen = {
   }
 };
 
-// ==================================================
-// INITIALIZATION / EVENT ROUTING
-// ==================================================
-
-function paper_init() {
-  App.load();
-
-  Bangle.loadWidgets();
-  Bangle.drawWidgets();
-
-  var prev_button = 0;
-  Bangle.on("touch",function(button,xy) {
-    App.touch(button, xy);  
-  });
-
-  setInterval(function() {
-      if (App.screen && App.screen.tick) {
-          App.screen.tick();
-      }
-      if (App.screen && App.screen.tick60) {
-          App.screen.tick60();
-      }
-      ink.now();
-  },1000);
-
-  App.open(MenuScreen);
-}
-
-paper_init();
-
 /*
  * Example application: time display
  */
@@ -2634,7 +2604,7 @@ allow brush selection and white/black color select.
 
 var DrawScreen = {
     WIDGETS: 0,
-    TOOLBAR: this.WIDGETS+26,
+    TOOLBAR: this.WIDGETS+52,
     color: 0,
     brush: 2,
     brushes: [1, 2, 4],
@@ -2702,8 +2672,16 @@ var DrawScreen = {
         DrawScreen.toolbar();
     },
 
-    touch: function(e) {
-        if (e.y < DrawScreen.WIDGETS || e.y > DrawScreen.TOOLBAR) return;
+    touch: function(button, e) {
+        if (!button) {
+            ink.now();
+            DrawScreen.last = null;
+            return;
+        }
+        if (e.y < DrawScreen.WIDGETS || e.y > DrawScreen.TOOLBAR) {
+            DrawScreen.drag(e);
+            return;
+        }
 
         if (e.x < 46) {
             print("Draw");
@@ -2730,15 +2708,12 @@ var DrawScreen = {
                 var y = e.y;
                 var x = e.x;
 
-                drawPoint(x, y,
+                DrawScreen.drawPoint(x, y,
                           DrawScreen.last ? DrawScreen.last.x : undefined,
                           DrawScreen.last ? DrawScreen.last.y : undefined);
 
                 DrawScreen.last = {x:x, y:y};
             } else touch(e);
-        } else {
-            ink.now();
-            DrawScreen.last = null;
         }
     }
 };
@@ -3079,12 +3054,42 @@ var t = {
     }
 };
 
+
+// ==================================================
+// INITIALIZATION / EVENT ROUTING
+// ==================================================
+
+function paper_init() {
+  App.load();
+
+  Bangle.loadWidgets();
+  Bangle.drawWidgets();
+
+  var prev_button = 0;
+  Bangle.on("touch",function(button,xy) {
+    App.touch(button, xy);  
+  });
+
+  setInterval(function() {
+      if (App.screen && App.screen.tick) {
+          App.screen.tick();
+      }
+      if (App.screen && App.screen.tick60) {
+          App.screen.tick60();
+      }
+      //ink.now();
+  },1000);
+
+  App.open(DrawScreen);
+}
+
+paper_init();
+
 g.reset();
 
 /*
  * Startup
  */
-
 
 function at_periodic() {
     print("at periodic");

@@ -780,8 +780,7 @@ static void suspend_devices(int flags)
         BOARD_XL9555_03_1V8_EN,
         BOARD_XL9555_05_MOTOR_EN,
     };
-    if (flags & 0x400)
-      for (auto pin : expands) {
+    for (auto pin : expands) {
         xl9555_io.digitalWrite(pin, LOW);
         delay(1);
     }
@@ -794,8 +793,7 @@ static void suspend_devices(int flags)
         BOARD_XL9555_11_KEY_RST,
         BOARD_XL9555_12_AUDIO_SEL,
     };
-    if (flags & 0x800)
-      for (auto pin : expands2) {
+    for (auto pin : expands2) {
         // xl9555_io.digitalWrite(pin, LOW);
         xl9555_io.pinMode(pin, INPUT);
         delay(1);
@@ -841,8 +839,7 @@ static void suspend_devices(int flags)
         BOARD_SPI_MISO,
     };
 
-    if (flags & 0x1000)
-      for (auto pin : pins) {
+    for (auto pin : pins) {
         log_i("Set pin %d to open drain\n", pin);
         gpio_reset_pin((gpio_num_t )pin);
         // pinMode(pin, OPEN_DRAIN);
@@ -859,8 +856,7 @@ static void suspend_devices(int flags)
         BOARD_ES8311_LRCK,
         BOARD_ES8311_DSDIN,
     };
-    if (flags & 0x2000)
-      for (auto pin : pins2) {
+    for (auto pin : pins2) {
         log_i("Set pin %d to open drain\n", pin);
         gpio_reset_pin((gpio_num_t )pin);
         // pinMode(pin, OPEN_DRAIN);
@@ -868,7 +864,6 @@ static void suspend_devices(int flags)
         digitalWrite(pin, LOW);
     }
 
-    if (flags & 0x4000)
     Wire.end();
 
     // gpio_reset_pin((gpio_num_t)BOARD_GPS_PPS);

@@ -22,9 +22,13 @@
 #include <freertos/queue.h>
 // #include "wav_hex.h"
 
+#include "glue.h"
+
 #ifndef FACTORY_RUNTIME_LOG
 #define FACTORY_RUNTIME_LOG 0
 #endif
+
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 
 #define FACTORY_BATTERY_DESIGN_CAPACITY_MAH 1400
 
@@ -46,6 +50,7 @@ int disp_refr_mode = DISP_REFR_MODE_PART;
 static lv_disp_t *factory_disp = NULL;
 static uint32_t disp_partial_refr_until_ms = 0;
 const char HelloWorld[] = BOARD_NAME;
+const int at_debug = 0;
 
 bool peri_init_st[E_PERI_NUM_MAX] = {0};
 
@@ -55,6 +60,7 @@ typedef enum {
     PHONE_CMD_HANGUP,
     PHONE_CMD_TEST_DIGITS,
     PHONE_CMD_STATUS,
+    PHONE_CMD_SCRIPT,
     PHONE_CMD_DEBUG,
 } phone_cmd_type_t;
 
@@ -637,6 +643,23 @@ bool phone_runtime_play_test_digits(void)
     return true;
 }
 
+int phone_script_cmd(const char *at_cmd)
+{
+    if (phone_snapshot_state() != UI_PHONE_STATE_IDLE || phone_test_audio_active) {
+        return -1;
+    }
+
+    printf("modem: idle, ok, should queue command?\n");
+
+    phone_snapshot_set_state(UI_PHONE_STATE_IDLE, NULL, "Script");
+    if (!phone_queue_command(PHONE_CMD_SCRIPT, at_cmd, false)) {
+        phone_snapshot_set_state(UI_PHONE_STATE_IDLE, NULL, "Idle");
+	return -2;
+    }
+    return 0;
+
+}
+
 void phone_runtime_status(void)
 {
 printf("modem: status?\n");
@@ -647,14 +670,9 @@ printf("modem: status?\n");
 
 printf("modem: idle, ok, should queue command?\n");
 
-    phone_test_audio_active = true;
-    phone_test_audio_ok_count = 0;
     phone_snapshot_set_state(UI_PHONE_STATE_IDLE, NULL, "Status");
     if (!phone_queue_command(PHONE_CMD_STATUS, NULL, false)) {
         phone_snapshot_set_state(UI_PHONE_STATE_IDLE, NULL, "Idle");
-        phone_test_audio_active = false;
-        phone_test_audio_ok_count = 0;
-        return;
     }
     return;
 }
@@ -812,8 +830,14 @@ static void phone_handle_command(const phone_cmd_t *cmd)
         phone_call_user_hangup = true;
         phone_send_command_line("AT+CHUP");
         break;
+    case PHONE_CMD_SCRIPT:
+        phone_send_command_line(cmd->number);
+        phone_snapshot_set_state(UI_PHONE_STATE_IDLE, NULL, "Script running");
+        break;
+	
     case PHONE_CMD_STATUS:
-        phone_send_command_line("AT+COPS?");
+        phone_send_command_line("AT+CPSI?");
+        phone_snapshot_set_state(UI_PHONE_STATE_IDLE, NULL, "Get status");
         break;
     case PHONE_CMD_TEST_DIGITS:
         phone_enable_call_audio();
@@ -845,6 +869,7 @@ static void phone_handle_serial_line(const char *line)
     }
 
     printf("modem: %s\n", line);
+    js_from_modem(0, line);
 
     if (strcmp(line, "RING") == 0) {
         phone_begin_incoming_call(NULL);
@@ -858,6 +883,11 @@ static void phone_handle_serial_line(const char *line)
 
     if (strncmp(line, "+CLCC:", 6) == 0) {
         phone_handle_clcc_line(line);
+        return;
+    }
+
+    if (strncmp(line, "+CPSI:", 6) == 0) {
+        phone_snapshot_set_state(UI_PHONE_STATE_IDLE, NULL, line+7);
         return;
     }
 
@@ -910,13 +940,17 @@ static void phone_handle_serial_line(const char *line)
         phone_clcc_lines_seen = false;
         return;
     }
+
+    js_from_modem(1, line);
+    if (at_debug)
+        phone_snapshot_add_history("Debug", "?", line);
 }
 
 static void a7682_task(void *param)
 {
     (void)param;
 
-    char line_buf[128] = {0};
+    static char line_buf[1024] = {0};
     size_t line_len = 0;
     uint32_t last_clcc_ms = 0;
 
@@ -1097,7 +1131,7 @@ static bool A7682E_init(void)
     }
 
     phone_snapshot_reset(true);
-    if (xTaskCreate(a7682_task, "a7682_handle", 1024 * 4, NULL, A7682E_PRIORITY, &a7682_handle) != pdPASS) {
+    if (xTaskCreate(a7682_task, "a7682_handle", 1024 * 8, NULL, A7682E_PRIORITY, &a7682_handle) != pdPASS) {
         Serial.println("[A7682E] Runtime task init failed");
         a7682_handle = nullptr;
         A7682E_cleanup();
@@ -1138,34 +1172,8 @@ static void listDir(fs::FS &fs, const char * dirname, uint8_t levels){
     }
 }
 
-void setup()
+void setup_xl9555_gpios(void)
 {
-    setCpuFrequencyMhz(240);
-    Serial.begin(115200);
-#if defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
-    // Keep the UI responsive after the USB serial monitor is closed.
-    Serial.setTxTimeoutMs(0);
-#endif
-
-    // LORA、SD、EPD use the same SPI, in order to avoid mutual influence;
-    // before powering on, all CS signals should be pulled high and in an unselected state;
-    pinMode(BOARD_LORA_CS, OUTPUT);
-    digitalWrite(BOARD_LORA_CS, HIGH);
-    pinMode(BOARD_LORA_RST, OUTPUT); 
-    digitalWrite(BOARD_LORA_RST, HIGH);
-    pinMode(BOARD_SD_CS, OUTPUT); 
-    digitalWrite(BOARD_SD_CS, HIGH);
-    pinMode(BOARD_EPD_CS, OUTPUT); 
-    digitalWrite(BOARD_EPD_CS, HIGH);
-
-    // i2c devices
-    Wire.begin(BOARD_I2C_SDA, BOARD_I2C_SCL);
-    Serial.printf(" -------------------------- I2C -------------------------- \n");
-    SensorWireHelper::dumpDevices(Wire, Serial);
-
-    // XL9555 Init
-    Serial.printf(" -------------------------- XL9555 -------------------------- \n");
-    if (xl9555_io.init(Wire, BOARD_I2C_SDA, BOARD_I2C_SCL, XL9555_SLAVE_ADDRESS0)) {
         const uint8_t expands[] = {
             BOARD_XL9555_00_6609_EN,
             BOARD_XL9555_01_LORA_EN,
@@ -1218,6 +1226,35 @@ void setup()
         delay(20);
         xl9555_io.digitalWrite(BOARD_XL9555_07_TOUCH_RST, HIGH);
         delay(60);
+}
+
+void setup_hardware(void)
+{
+#if defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
+    // Keep the UI responsive after the USB serial monitor is closed.
+    Serial.setTxTimeoutMs(0);
+#endif
+
+    // LORA、SD、EPD use the same SPI, in order to avoid mutual influence;
+    // before powering on, all CS signals should be pulled high and in an unselected state;
+    pinMode(BOARD_LORA_CS, OUTPUT);
+    digitalWrite(BOARD_LORA_CS, HIGH);
+    pinMode(BOARD_LORA_RST, OUTPUT); 
+    digitalWrite(BOARD_LORA_RST, HIGH);
+    pinMode(BOARD_SD_CS, OUTPUT); 
+    digitalWrite(BOARD_SD_CS, HIGH);
+    pinMode(BOARD_EPD_CS, OUTPUT); 
+    digitalWrite(BOARD_EPD_CS, HIGH);
+
+    // i2c devices
+    Wire.begin(BOARD_I2C_SDA, BOARD_I2C_SCL);
+    Serial.printf(" -------------------------- I2C -------------------------- \n");
+    SensorWireHelper::dumpDevices(Wire, Serial);
+
+    // XL9555 Init
+    Serial.printf(" -------------------------- XL9555 -------------------------- \n");
+    if (xl9555_io.init(Wire, BOARD_I2C_SDA, BOARD_I2C_SCL, XL9555_SLAVE_ADDRESS0)) {
+        setup_xl9555_gpios();
     } else {
         while (1) {
             Serial.println("Failed to find XL9555 - check your wiring!");
@@ -1312,6 +1349,15 @@ void setup()
     peri_init_st[E_PERI_A7682E]     = A7682E_init();
 
     peri_init_st[E_PERI_TOUCH] = hyn_touch_init();
+}
+
+void setup(void)
+{
+    setCpuFrequencyMhz(240);
+    Serial.begin(115200);
+    Serial.print("setup: At 240 MHz, serial ready\n");
+
+    setup_hardware();
 
     lvgl_init();
 
@@ -1322,13 +1368,11 @@ void setup()
     // close backlight
     analogWrite(BOARD_EPD_BL, 0);
     analogWrite(BOARD_KEYBOARD_LED, 0);
-
 }
 
 uint32_t tick = 0;
 
-
-void loop()
+void loop(void)
 {
     lv_task_handler();
     keypad_loop();
@@ -1366,6 +1410,16 @@ void disp_partial_refr_for(uint32_t duration_ms)
     }
     disp_refr_mode = DISP_REFR_MODE_PART;
     disp_partial_refr_until_ms = millis() + duration_ms;
+}
+
+void disp_sleep(char *msg)
+{
+    display.setFullWindow();
+    display.firstPage();
+    display.fillScreen(GxEPD_WHITE);
+    display.setCursor(10, 100);
+    display.print(msg);
+    while (display.nextPage());
 }
 
 

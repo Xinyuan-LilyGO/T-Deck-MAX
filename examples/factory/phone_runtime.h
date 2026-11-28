@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#define UI_PHONE_NUMBER_LEN 32
+#define UI_PHONE_NUMBER_LEN 256
 #define UI_PHONE_STATUS_LEN 16
 #define UI_PHONE_HISTORY_MAX 3
 

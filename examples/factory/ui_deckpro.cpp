@@ -4154,7 +4154,7 @@ static bool low_battery_is_power_connected(void)
         }
     }
 
-    if(ui_battery_27220_is_vaild() && ui_battery_27220_get_input()) {
+    if(ui_battery_27220_is_valid() && ui_battery_27220_get_input()) {
         return true;
     }
 
@@ -4167,7 +4167,7 @@ static bool low_battery_should_shutdown(void)
         return false;
     }
 
-    if(ui_battery_27220_is_vaild()) {
+    if(ui_battery_27220_is_valid()) {
         uint16_t percent = ui_battery_27220_get_percent();
         uint16_t voltage_mv = ui_battery_27220_get_voltage();
 
@@ -4354,7 +4354,7 @@ void ui_deckpro_entry(void)
     phone_state_timer = lv_timer_create(phone_state_timer_cb, 30, NULL);
     lv_timer_ready(phone_state_timer);
 
-    js_timer = lv_timer_create(js_timer_cb, 30, NULL);
+    js_timer = lv_timer_create(js_timer_cb, 1000, NULL);
     lv_timer_ready(js_timer);
     
     scr_mgr_init();

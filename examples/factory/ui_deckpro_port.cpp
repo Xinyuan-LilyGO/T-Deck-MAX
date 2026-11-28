@@ -354,7 +354,7 @@ const char * ui_batt_25896_get_vbus_st(void) { return PPM.getBusStatusString(); 
 const char * ui_batt_25896_get_ntc_st(void)  { return PPM.getNTCStatusString(); }
 
 /* 27220 */
-bool ui_battery_27220_is_vaild(void)            {return peri_init_st[E_PERI_BQ27220]; }
+bool ui_battery_27220_is_valid(void)            { return peri_init_st[E_PERI_BQ27220]; }
 bool ui_battery_27220_get_input(void)           { return bq27220.getIsCharging();}
 bool ui_battery_27220_get_charge_finish(void)   { return bq27220.getCharingFinish();}
 uint16_t ui_battery_27220_get_status(void) 
@@ -740,24 +740,38 @@ void ui_motor_stop(void)
     motor_drv.stop();
 }
 
-void ui_system_sleep(void)
+extern void display_sleep(void);
+
+/*
+   flags & 0x00003: wakeup sources
+         & 0x00010: suspend devices
+         & 0xfffe0: devices to suspend
+*/
+
+static void suspend_devices(int flags)
 {
     // extern TouchDrvCSTXXX touch;
     extern ExtensionIOXL9555 xl9555_io;
     // touch.sleep();
-    hyn_sleep();
+    if (flags & 0x20)    
+      hyn_sleep();
 
     if (lora_is_available()) {
         lora_sleep();
     }
 
-    SerialMon.end();
-    SerialAT.end();
-    SerialGPS.end();
+    if (flags & 0x40)
+        SerialMon.end();
+    
+    if (flags & 0x100) {
+      SerialAT.end();
+      SerialGPS.end();
 
-    Serial1.end();
+      Serial1.end();
+    }
 
-    SPI.end();
+    if (flags & 0x200)
+      SPI.end();
 
     const uint8_t expands[] = {
         BOARD_XL9555_00_6609_EN,
@@ -862,8 +876,48 @@ void ui_system_sleep(void)
     // digitalWrite(BOARD_A7682E_PWRKEY, LOW);
     // gpio_hold_en((gpio_num_t)BOARD_A7682E_PWRKEY);
     // gpio_deep_sleep_hold_en();
+}
 
-    // esp_sleep_enable_ext0_wakeup((gpio_num_t)ENCODER_KEY, 0);                            
-    esp_sleep_enable_ext1_wakeup((1UL << BOARD_BOOT_PIN), ESP_EXT1_WAKEUP_ANY_LOW);   // Hibernate using user keys
+void ui_system_sleep_deep(void)
+{
+    suspend_devices(0xfffffff0);
+
+    // esp_sleep_enable_ext0_wakeup((gpio_num_t)ENCODER_KEY, 0);
+    esp_sleep_enable_ext1_wakeup((1UL << BOARD_BOOT_PIN), ESP_EXT1_WAKEUP_ANY_LOW);
+    // Hibernate using user keys
     esp_deep_sleep_start();
+    //esp_light_sleep_start();
+}
+
+int hw_system_sleep(int msec, int flags)
+{
+    unsigned long wakeup = (1UL << BOARD_BOOT_PIN);
+    if (flags & 0x10)
+      suspend_devices(flags);
+    if (flags & 1) {
+      wakeup |= (1UL << BOARD_TOUCH_INT);
+    }
+    if (flags & 2) {
+      wakeup |= (1UL << BOARD_A7682E_RI);
+    }
+    
+    // Can't get KEYBOARD_INT to work. Touch works.
+    esp_sleep_enable_ext1_wakeup(wakeup, ESP_EXT1_WAKEUP_ANY_LOW);
+    // Wake up every minute; works, but we want to test power
+    if (msec)
+      esp_sleep_enable_timer_wakeup(1ULL * 1000 * msec); 
+    esp_light_sleep_start();
+
+    if (flags & 8) {
+      setup_hardware();
+    }
+    return 0;
+}
+
+void ui_system_sleep(void)
+{
+    disp_sleep(".oO Light sleep");
+    Serial.print("Entering light sleep");
+    hw_system_sleep(0, 0);
+    Serial.print("Exited light sleep");
 }
